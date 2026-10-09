@@ -1427,3 +1427,31 @@ canvas.falling {
   fill: #e8590c !important;
   font-weight: bold;
 }
+
+.audio-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.audio-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+}
+.audio-result {
+  display: grid;
+  gap: 8px;
+}
+.audio-chords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tuner-error {
+  color: #e5484d;
+  font-weight: 600;
+}

@@ -10,6 +10,7 @@ import { getAudio } from '../../lib/audio.js';
 import { createStore, createSongStore, useStore, loadLastSong, LAST_SONG_KEY } from '../../song/store.js';
 import { decodeSong, encodeSong, songToFile, songFromFile, safeFilename, LINK_WARN_LENGTH } from '../../song/codec.js';
 import { songToMidi, midiToSong } from '../../song/midi.js';
+import { musicXmlFileToSong } from '../../song/musicxml.js';
 import { DEMOS, getDemo, newSong } from '../../song/demos.js';
 import { buildTimeline, chordIndexAt, instanceAt } from '../../song/timeline.js';
 import { createPlayer } from '../../engine/player.js';
@@ -17,6 +18,7 @@ import { createMixer, getSampler, playDrum, playClick } from '../../engine/instr
 import { voicingNotes } from '../../song/generate/comp.js';
 import { Toggle, Select, Seg } from '../../ui/preact-controls.js';
 import { Sketch } from './sketch.js';
+import { AudioImportDialog } from './audio-import.js';
 import { Practice } from './practice.js';
 
 loadCss(new URL('./song.css', import.meta.url));
@@ -88,7 +90,7 @@ export default {
     });
     const now = createStore({ tick: 0, countIn: false, held: [] });
     ui.subscribe((s) => {
-      const { playing, toast, recording, midi, shareUrl, shareLong, loading, ...persist } = s;
+      const { playing, toast, recording, midi, shareUrl, shareLong, loading, audioDialog, ...persist } = s;
       try {
         localStorage.setItem(UI_KEY, JSON.stringify(persist));
       } catch {}
@@ -374,7 +376,12 @@ export default {
         try {
           actions.pause();
           const isMidi = /\.(mid|midi|smf)$/i.test(file.name);
-          const song = isMidi ? midiToSong(await file.arrayBuffer(), { title: file.name.replace(/\.[^.]+$/, '') }) : await songFromFile(file);
+          const isXml = /\.(musicxml|xml|mxl)$/i.test(file.name);
+          const song = isMidi
+            ? midiToSong(await file.arrayBuffer(), { title: file.name.replace(/\.[^.]+$/, '') })
+            : isXml
+              ? await musicXmlFileToSong(file)
+              : await songFromFile(file);
           songs.replace(song);
           now.patch({ tick: 0, countIn: false });
           actions.toast(`Opened “${songs.song.title}”`);
@@ -481,11 +488,21 @@ function barTicksAt(tl, tick) {
 function App({ app }) {
   const view = useStore(app.ui, (s) => s.view);
   const toast = useStore(app.ui, (s) => s.toast);
+  const audioDialog = useStore(app.ui, (s) => s.audioDialog);
   return html`<div class="song-app">
     <${TopBar} app=${app} />
     <${Transport} app=${app} />
     ${view === 'sketch' ? html`<${Sketch} app=${app} />` : html`<${Practice} app=${app} />`}
     <${ShareDialog} app=${app} />
+    ${audioDialog &&
+    html`<${AudioImportDialog}
+      onClose=${() => app.ui.patch({ audioDialog: false })}
+      onLoad=${(song) => {
+        app.ui.patch({ audioDialog: false });
+        app.actions.load(song);
+        app.actions.toast(`Loaded “${song.title}”: check the chords in Sketch`);
+      }}
+    />`}
     <div class=${`toast${toast ? ' show' : ''}`} role="status">${toast}</div>
   </div>`;
 }
@@ -519,7 +536,8 @@ function TopBar({ app }) {
           <button type="button" onClick=${() => actions.share()}>🔗 Copy share link</button>
           <button type="button" onClick=${() => actions.exportFile()}>⤓ Save as song file (.json)</button>
           <button type="button" onClick=${() => actions.exportMidi()}>⤓ Export MIDI (.mid)</button>
-          <button type="button" onClick=${() => fileInput.click()}>⤒ Open song or MIDI file…</button>
+          <button type="button" onClick=${() => fileInput.click()}>⤒ Open song, MIDI or MusicXML…</button>
+          <button type="button" onClick=${() => ui.patch({ audioDialog: true })}>🎧 Song from audio / humming…</button>
           <hr />
           <a class="menu-link" href="#/lesson/tuner" target="_blank" rel="noopener">🎤 Tuner &amp; metronome ↗</a>
           <hr />
@@ -534,7 +552,7 @@ function TopBar({ app }) {
       </details>
       <input
         type="file"
-        accept=".json,.mid,.midi,application/json,audio/midi"
+        accept=".json,.mid,.midi,.musicxml,.xml,.mxl,application/json,audio/midi"
         hidden
         ref=${(el) => (fileInput = el)}
         onChange=${(e) => {

@@ -208,8 +208,19 @@ export function midiToSong(buffer, { title = 'Imported MIDI', barsPerSection = 8
   }
   for (const n of open.values()) n.dur ??= PPQ;
 
-  // Classify parts.
   const list = [...parts.values()].filter((pt) => pt.notes.length);
+  const sigs = all.filter((e) => e.type === 'timesig').sort((a, b) => a.tick - b.tick);
+  const markers = all.filter((e) => e.type === 'marker');
+  return buildSong({ list, sigs, markers, textChords, tempo, title, barsPerSection });
+}
+
+/**
+ * Turn imported parts into a song (shared by MIDI and MusicXML import).
+ * list:       [{ ch, name, notes: [{ tick, dur, pitch, vel }] }] at 480 PPQ (ch 9 = drums)
+ * sigs:       [{ tick, num, den }]   markers: [{ tick, text }]   textChords: [{ tick, sym }]
+ */
+export function buildSong({ list, sigs = [], markers = [], textChords = [], tempo = 120, title = 'Imported', barsPerSection = 8 }) {
+  // Classify parts.
   for (const pt of list) {
     pt.avg = pt.notes.reduce((a, n) => a + n.pitch, 0) / pt.notes.length;
     const starts = new Map();
@@ -229,8 +240,6 @@ export function midiToSong(buffer, { title = 'Imported MIDI', barsPerSection = 8
   const end = Math.max(1, ...list.flatMap((pt) => pt.notes.map((n) => n.tick + n.dur)), ...textChords.map((c) => c.tick + 1));
 
   // Bar grid from (possibly changing) time signatures.
-  const sigs = all.filter((e) => e.type === 'timesig').sort((a, b) => a.tick - b.tick);
-  const markers = all.filter((e) => e.type === 'marker');
   const bars = [];
   for (let t = 0; t < end - 1 || !bars.length; ) {
     const sig = [...sigs].reverse().find((e) => e.tick <= t);
