@@ -141,7 +141,8 @@ export function trackBeats(onset, frameSec, bpm, offsetSec = 0) {
   const beats = [];
   for (let t = best.phase; t < onset.length; t += period) beats.push(t * frameSec + offsetSec);
   const beatSec = period * frameSec;
-  while (beats.length && beats[0] - beatSec > -0.05) beats.unshift(Math.max(0, beats[0] - beatSec));
+  // Don't lose a first beat that sits slightly before the first detected one.
+  while (beats.length && beats[0] - beatSec > -0.4 * beatSec) beats.unshift(Math.max(0, beats[0] - beatSec));
   return beats;
 }
 
