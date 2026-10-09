@@ -107,7 +107,12 @@ export function createPlayer(dispatch) {
     return { tick: Math.min(st.range.end - 1, pass.tick + (now - pass.time) / st.spt), countIn: false };
   }
 
-  return { play, stop, swap, position, get playing() {
+  /** The active play range and whether it loops (null when stopped). */
+  function loopInfo() {
+    return st ? { range: st.range, loop: st.loop } : null;
+  }
+
+  return { play, stop, swap, position, loopInfo, get playing() {
     return !!st;
   } };
 }

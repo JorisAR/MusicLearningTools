@@ -16,7 +16,7 @@ import {
 } from '../js/song/model.js';
 import { generateDrums, DRUM_STYLES } from '../js/song/generate/drums.js';
 import { generateBass, BASS_STYLES } from '../js/song/generate/bass.js';
-import { buildTimeline, chordIndexAt } from '../js/song/timeline.js';
+import { buildTimeline, chordIndexAt, soundingChordAt } from '../js/song/timeline.js';
 import { encodeSong, decodeSong } from '../js/song/codec.js';
 import { DEMOS } from '../js/song/demos.js';
 import { parseChord, transposeSymbol } from '../js/lib/chords.js';
@@ -50,7 +50,15 @@ test('quick chord entry round-trips', () => {
     ],
   );
   const sec = { bars, meter: m, chords };
-  assert.equal(chordText(sec), 'Dm9 G13 | Cmaj9 | Cmaj9 | .');
+  assert.equal(chordText(sec), 'Dm9 . G13 . | Cmaj9 . . . | Cmaj9 . . . | -');
+  // The explicit form parses back to the same chords.
+  assert.deepEqual(parseChordText(chordText(sec), m).chords, chords);
+  // Two chords in a 7/8 bar keep their slots.
+  const m78 = makeMeter(7, 8);
+  assert.deepEqual(
+    parseChordText('Dm9 . Ebmaj7', m78).chords.map((c) => c.at),
+    [0, 960],
+  );
 });
 
 test('arrangement flattens with repeats', () => {
@@ -98,7 +106,7 @@ test('bass lines follow the chord roots and stay in range', () => {
   }
 });
 
-test('timeline: chords carry across sections, voicings exist, events sorted', () => {
+test('timeline: voicings exist, events sorted, empty bars are silent', () => {
   for (const demo of DEMOS) {
     const tl = buildTimeline(demo.make());
     assert.ok(tl.chords.length);
@@ -116,9 +124,15 @@ test('timeline: chords carry across sections, voicings exist, events sorted', ()
     ],
   });
   const tl = buildTimeline(song);
-  assert.equal(tl.chords.length, 2, 'section b inherits Dm9');
-  assert.equal(tl.chords[1].sym, 'Dm9');
-  assert.equal(chordIndexAt(tl, 1920 + 10), 1);
+  assert.equal(tl.chords.length, 1, 'section b has no chord of its own');
+  assert.equal(tl.chords[0].end, 1920);
+  assert.equal(soundingChordAt(tl, 1930), -1);
+  assert.equal(chordIndexAt(tl, 1930), 0);
+  assert.ok(!tl.events.some((e) => e.type === 'chord' && e.tick >= 1920), 'no comping in the empty section');
+  assert.ok(tl.events.some((e) => e.type === 'bass' && e.tick >= 1920), 'the bass keeps playing');
+  // An empty bar inside a section stops the chord; '%' keeps it.
+  const s2 = createSong({ sections: [{ id: 'a', bars: 3, chords: [{ at: 0, sym: 'C' }, { at: 3840, sym: 'F' }] }] });
+  assert.equal(buildTimeline(s2).chords[0].end, 1920);
 });
 
 test('transposition moves chords and the key', () => {

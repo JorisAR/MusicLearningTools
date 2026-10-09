@@ -59,7 +59,11 @@ export function songToMidi(song, tl) {
     }
     conductor.push({ tick: inst.start, data: meta(0x06, str(inst.section.name)) });
   }
-  for (const c of tl.chords) conductor.push({ tick: c.tick, data: meta(0x01, str(`chord:${c.sym}`)) });
+  // Chord symbols at every change and again on each bar line they're held across (an empty bar means N.C.).
+  for (const c of tl.chords) {
+    conductor.push({ tick: c.tick, data: meta(0x01, str(`chord:${c.sym}`)) });
+    for (const bar of tl.bars) if (bar.tick > c.tick && bar.tick < c.end) conductor.push({ tick: bar.tick, data: meta(0x01, str(`chord:${c.sym}`)) });
+  }
 
   const chordNotes = [];
   const bass = [];
@@ -250,7 +254,8 @@ export function midiToSong(buffer, { title = 'Imported MIDI', barsPerSection = 8
         if (sounding.length < 2) return;
         const low = bassNotes.filter((n) => n.tick < to && n.tick + n.dur > from).sort((a, b) => a.pitch - b.pitch)[0];
         const sym = detectChord(new Set(sounding.map((n) => mod12(n.pitch))), low ? mod12(low.pitch) : null);
-        if (sym && sym !== prev) chords.push({ tick: from, sym });
+        // Repeat the chord on each bar line so held chords don't read as N.C. bars.
+        if (sym && (sym !== prev || gi === 0)) chords.push({ tick: from, sym });
         prev = sym ?? prev;
       });
     }
@@ -301,4 +306,43 @@ export function midiToSong(buffer, { title = 'Imported MIDI', barsPerSection = 8
     else arrangement.push({ section: id, repeat: 1 });
   });
   return createSong({ title, tempo: Math.round(tempo), sections, arrangement });
+}
+
+/**
+ * Pitched parts of a MIDI file (per track + channel), for importing just a melody.
+ * Returns [{ id, name, notes: [{ tick, dur, pitch, vel }], avg, poly, suggested }] in 480-PPQ ticks,
+ * the most melody-like part first.
+ */
+export function midiParts(buffer) {
+  const { ppq, tracks } = parseMidi(buffer);
+  const k = PPQ / ppq;
+  const parts = new Map();
+  tracks.forEach((t, ti) => {
+    const open = new Map();
+    for (const e of t.events) {
+      if ((e.type !== 'on' && e.type !== 'off') || e.ch === 9) continue;
+      const id = `${ti}:${e.ch}`;
+      const tick = Math.round(e.tick * k);
+      const key = `${id}:${e.note}`;
+      if (e.type === 'on') {
+        if (!parts.has(id)) parts.set(id, { id, name: t.name || `Track ${ti + 1}${e.ch ? ` · ch ${e.ch + 1}` : ''}`, notes: [] });
+        const n = { tick, dur: PPQ, pitch: e.note, vel: e.vel };
+        open.set(key, n);
+        parts.get(id).notes.push(n);
+      } else if (open.has(key)) {
+        open.get(key).dur = Math.max(30, tick - open.get(key).tick);
+        open.delete(key);
+      }
+    }
+  });
+  const list = [...parts.values()].filter((p) => p.notes.length);
+  for (const p of list) {
+    p.avg = p.notes.reduce((a, n) => a + n.pitch, 0) / p.notes.length;
+    p.poly = p.notes.length / new Set(p.notes.map((n) => n.tick)).size;
+    // Melody-ish: mostly one note at a time, in a singing register, named like a lead.
+    p.score = (p.poly < 1.3 ? 2 : 0) + (p.avg > 58 ? 1 : 0) + (/melody|lead|sax|vocal|voice|solo/i.test(p.name) ? 3 : 0) - (/bass|drum|chord|pad/i.test(p.name) ? 3 : 0);
+  }
+  list.sort((a, b) => b.score - a.score || b.notes.length - a.notes.length);
+  list.forEach((p, i) => (p.suggested = i === 0));
+  return list;
 }

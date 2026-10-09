@@ -14,6 +14,7 @@ export function compact(song) {
     ...(song.swing ? { swing: song.swing } : {}),
     key: song.key,
     scale: song.scale,
+    comp: song.comp,
     ...(song.transpose ? { transpose: song.transpose } : {}),
     sections: song.sections.map((s) => ({
       id: s.id,
@@ -22,6 +23,7 @@ export function compact(song) {
       meter: s.meter,
       color: s.color,
       ...(s.gtrPos ? { gtrPos: s.gtrPos } : {}),
+      ...(Object.keys(s.comp || {}).length ? { comp: s.comp } : {}),
       chords: s.chords,
       ...(s.melody.length ? { melody: s.melody } : {}),
       bass: s.bass,

@@ -1239,13 +1239,13 @@ canvas.falling {
 /* sax */
 .sax-main {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) 130px minmax(0, 2fr);
+  grid-template-columns: minmax(150px, 1fr) 190px minmax(0, 2fr);
   gap: 18px;
   align-items: start;
 }
 @media (max-width: 760px) {
   .sax-main {
-    grid-template-columns: 1fr 120px;
+    grid-template-columns: 1fr 150px;
   }
   .sax-upcoming {
     grid-column: 1 / -1;
@@ -1256,7 +1256,7 @@ canvas.falling {
   gap: 4px;
 }
 .sax-note {
-  font-size: 44px;
+  font-size: 56px;
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.1;
@@ -1286,11 +1286,11 @@ canvas.falling {
   font-size: 13px;
 }
 .sax-diagram {
-  width: 120px;
+  width: 180px;
   height: auto;
 }
 .sax-diagram.small {
-  width: 54px;
+  width: 84px;
 }
 .sax-body {
   stroke: var(--border);
@@ -1314,4 +1314,79 @@ canvas.falling {
   font-size: 8px;
   fill: var(--muted);
   text-anchor: middle;
+}
+
+.playhead-line {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+.roll-scroll {
+  position: relative;
+}
+.midi-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.bar.nc {
+  background: repeating-linear-gradient(-45deg, var(--surface-2), var(--surface-2) 6px, transparent 6px, transparent 12px);
+}
+.strip-hold.nc {
+  font-size: 11px;
+  font-weight: 700;
+}
+.comp-panel {
+  display: grid;
+  gap: 8px;
+}
+.comp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.comp-layer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.comp-layer .vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.comp-layer .vol input {
+  width: 90px;
+  accent-color: var(--accent);
+}
+.sec-comp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.sec-comp-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sec-comp-item.off .chip {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.sec-comp-item .select {
+  height: 30px;
+  font-size: 13px;
 }

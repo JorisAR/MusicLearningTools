@@ -2,7 +2,7 @@
 
 import { html, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { useStore } from '../../song/store.js';
-import { chordIndexAt, instanceAt } from '../../song/timeline.js';
+import { chordIndexAt, soundingChordAt, instanceAt } from '../../song/timeline.js';
 import { createFretboard } from '../../ui/fretboard.js';
 import { toneLabel, toneKind, noteNameFor } from '../../lib/chords.js';
 import { spellScale, pretty, mod12, SHARP_NAMES, KEYS } from '../../lib/theory.js';
@@ -26,17 +26,28 @@ export function Practice({ app }) {
   useStore(app.songs, (s) => s.song);
   const st = useStore(app.ui);
   const tl = app.timeline();
-  const ci = useStore(app.now, (s) => chordIndexAt(app.timeline(), s.tick));
-  const tick = useStore(app.now, (s) => Math.floor(s.tick / 30) * 30);
+  // Re-render only when something visible changes (chord, section, melody note) — not on every
+  // playhead step, which made the controls below flicker while playing.
+  useStore(app.now, (s) => {
+    const t = s.tick;
+    const tl = app.timeline();
+    const m = tl.melody.findIndex((n) => n.tick + n.dur > t);
+    const sounding = m >= 0 && tl.melody[m].tick <= t + 30;
+    return `${soundingChordAt(tl, t)}|${chordIndexAt(tl, t)}|${instanceAt(tl, t)?.index}|${m}|${sounding}`;
+  });
+  const tick = app.now.get().tick;
+  const ci = chordIndexAt(tl, tick);
+  const sci = soundingChordAt(tl, tick);
 
   if (!tl.chords.length && !tl.melody.length)
     return html`<section class="panel empty-state">
       <p>Nothing to practice yet. Head to <button class="link" type="button" onClick=${() => app.actions.setUi({ view: 'sketch' })}>Sketch</button> and type a few chords, like <code>Dm9 | G13 | Cmaj9</code>.</p>
     </section>`;
 
-  const idx = Math.max(0, ci);
-  const cur = tl.chords[idx] ?? null;
-  const next = tl.chords.length ? tl.chords[(idx + 1) % tl.chords.length] : null;
+  // In an N.C. stretch nothing is "current"; the next chord is the one after the last.
+  const cur = sci >= 0 ? tl.chords[sci] : null;
+  const next = tl.chords.length ? tl.chords[(ci + 1) % tl.chords.length] : null;
+  const idx = sci;
   const inst = instanceAt(tl, tick);
   const mel = melodyAt(tl, tick);
   const hasMelody = tl.melody.length > 0;
@@ -44,9 +55,18 @@ export function Practice({ app }) {
 
   return html`<div class="practice">
     <${SectionChips} app=${app} tl=${tl} inst=${inst} />
-    ${cur &&
+    ${tl.chords.length > 0 &&
     html`<div class="now-row">
-      <${NowNext} cur=${cur} next=${next} />
+      ${cur
+        ? html`<${NowNext} cur=${cur} next=${next} />`
+        : html`<section class="panel now-next">
+            <div class="now">
+              <span class="field-label">Now</span>
+              <h2 class="now-chord muted">N.C.</h2>
+              <p class="muted">No chord here: the band lays out.</p>
+            </div>
+            ${next && html`<div class="next"><span class="field-label">Next</span><span class="next-chord">${pretty(next.sym)}</span></div>`}
+          </section>`}
       <${ChordStrip} app=${app} tl=${tl} inst=${inst} ci=${idx} />
     </div>`}
     <section class="panel lens-bar">
@@ -137,7 +157,10 @@ function ChordStrip({ app, tl, inst, ci }) {
         return html`<div class="strip-bar">
           <span class="bar-num">${bi + 1}</span>
           ${inBar.map(({ c, i }) => html`<button type="button" class=${`strip-chord${i === ci ? ' current' : ''}`} onClick=${() => app.actions.seek(c.tick)}>${pretty(c.sym)}</button>`)}
-          ${!inBar.length && holdIdx >= 0 && html`<span class=${`strip-hold${holdIdx === ci ? ' current' : ''}`}>%</span>`}
+          ${!inBar.length &&
+          (holdIdx >= 0 && tl.chords[holdIdx].end > b.tick
+            ? html`<span class=${`strip-hold${holdIdx === ci ? ' current' : ''}`}>%</span>`
+            : html`<span class="strip-hold nc">N.C.</span>`)}
         </div>`;
       })}
     </div>
@@ -358,15 +381,38 @@ function FallingNotes({ app, tl, st }) {
 
       ctx.strokeStyle = css.getPropertyValue('--border');
       ctx.lineWidth = 1;
-      for (const b of tl.bars) {
-        if (b.tick < t || b.tick > t + span) continue;
-        const y = h - ((b.tick - t) / span) * h;
+      const liB = app.player.loopInfo();
+      const barTicksList = tl.bars.map((b) => b.tick).filter((x) => !liB?.loop || (x >= liB.range.start && x < liB.range.end));
+      const virtualBars = [...barTicksList];
+      if (liB?.loop) {
+        const len = liB.range.end - liB.range.start;
+        for (let k = 1; k < 4; k++) for (const x of barTicksList) virtualBars.push(x + k * len);
+      }
+      for (const bt of virtualBars) {
+        if (bt < t || bt > t + span) continue;
+        const y = h - ((bt - t) / span) * h;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
         ctx.stroke();
       }
-      const drawNote = (pitch, start, dur, color, alpha) => {
+      // What comes next "in time": when looping, the look-ahead wraps from the loop end back to its start.
+      const li = app.player.loopInfo();
+      const shifts = [0];
+      if (li?.loop && t + span > li.range.end) {
+        const len = li.range.end - li.range.start;
+        for (let k = 1; t + span > li.range.end + (k - 1) * len && k < 8; k++) shifts.push(li.range.end + (k - 1) * len - li.range.start);
+      }
+      const limit = li?.loop ? li.range.end : Infinity;
+      const drawNote = (pitch, start0, dur0, color, alpha) => {
+        for (const sh of shifts) {
+          // the first pass shows only what plays before the loop wraps; later passes are the repeats
+          if (sh === 0 && start0 >= limit) continue;
+          if (sh !== 0 && (start0 < li.range.start || start0 >= li.range.end)) continue;
+          drawOne(pitch, start0 + sh, Math.min(dur0, (sh === 0 ? limit : li.range.end) - start0), color, alpha);
+        }
+      };
+      const drawOne = (pitch, start, dur, color, alpha) => {
         if (start > t + span || start + dur < t) return;
         const m = fit(pitch);
         const kw = (isBlack(m) ? KW * 0.64 : KW) * sx;

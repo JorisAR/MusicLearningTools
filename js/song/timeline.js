@@ -5,6 +5,7 @@
 import { flatten, barTicks, groupStarts, unitTicks } from './model.js';
 import { generateDrums } from './generate/drums.js';
 import { generateBass } from './generate/bass.js';
+import { compBar } from './generate/comp.js';
 import { parseChord, findVoicings, planProgression, transposeSymbol } from '../lib/chords.js';
 import { pianoVoicing } from '../lib/piano.js';
 import { fingerMelody } from '../lib/fingering.js';
@@ -45,22 +46,25 @@ export function buildTimeline(song, opts = {}) {
     for (let b = 0; b < inst.section.bars; b++) bars.push({ tick: inst.start + b * bt, length: bt, bar: b, inst: inst.index, meter: inst.section.meter });
   }
 
-  // --- chords (held across section boundaries until the next change) ------------
+  // --- chords ---------------------------------------------------------------------
+  // A chord sounds until the next chord, an "N.C." marker, or the first following bar that
+  // has no chord at all (an empty bar means "no comping here"). Nothing carries over into the
+  // next section; the bass line alone keeps the last harmony (see bassSpans below).
   const chords = [];
-  let carry = null;
   for (const inst of instances) {
     const sec = inst.section;
+    const bt = barTicks(sec.meter);
     const list = [...sec.chords].sort((a, b) => a.at - b.at);
-    if (carry && !list.some((c) => c.at === 0)) list.unshift({ at: 0, sym: carry, carried: true });
-    for (const c of list) {
-      const sym = transposeSymbol(c.sym, song.transpose, preferFlats);
-      const chord = parseChord(sym);
-      if (!chord) continue;
-      chords.push({ tick: inst.start + c.at, sym: chord.symbol, chord, inst: inst.index, carried: !!c.carried, src: c.carried ? null : { sec: sec.id, at: c.at }, lock: c.carried ? null : c.gtr });
-      carry = c.sym;
-    }
+    const barHasChord = new Set(list.map((c) => Math.floor(c.at / bt)));
+    list.forEach((c, i) => {
+      if (isNoChord(c.sym)) return;
+      const chord = parseChord(transposeSymbol(c.sym, song.transpose, preferFlats));
+      if (!chord) return;
+      let end = list[i + 1]?.at ?? inst.length;
+      for (let b = Math.floor(c.at / bt) + 1; b * bt < end; b++) if (!barHasChord.has(b)) end = b * bt;
+      chords.push({ tick: inst.start + c.at, end: inst.start + end, sym: chord.symbol, chord, inst: inst.index, src: { sec: sec.id, at: c.at }, lock: c.gtr });
+    });
   }
-  chords.forEach((c, i) => (c.end = chords[i + 1]?.tick ?? length));
 
   // Guitar: voice-lead the whole song at once. Piano: chord by chord.
   const cands = chords.map((c) => guitarCandidates(c.chord));
@@ -117,10 +121,8 @@ export function buildTimeline(song, opts = {}) {
     generated[sec.id] ??= {};
     if (!sec.drums.steps) generated[sec.id].drums ??= drums;
 
-    // bass
-    const spans = chords
-      .filter((c) => c.end > inst.start && c.tick < inst.start + secLen)
-      .map((c) => ({ at: Math.max(0, c.tick - inst.start), end: Math.min(secLen, c.end - inst.start), chord: c.chord }));
+    // bass: follows the harmony, holding the last chord through N.C. bars and into sections without chords
+    const spans = bassSpans(chords, inst);
     const bass = sec.bass.notes ? sec.bass.notes : generateBass(m, sec.bars, spans, sec.bass.gen?.style);
     for (const n of bass) {
       const pitch = n.pitch + (sec.bass.notes ? song.transpose : 0);
@@ -142,15 +144,30 @@ export function buildTimeline(song, opts = {}) {
     });
   }
 
-  // comping: strike on every chord change and again on each bar line inside a chord
+  // comping: every layer plays its rhythm over each chord (sections may override per layer)
+  const layers = song.comp || [];
   chords.forEach((c, ci) => {
-    const strikes = new Set([c.tick]);
-    for (const b of bars) if (b.tick > c.tick && b.tick < c.end) strikes.add(b.tick);
-    const sorted = [...strikes].sort((a, b) => a - b);
-    sorted.forEach((tick, k) => {
-      const end = sorted[k + 1] ?? c.end;
-      const meter = bars.find((b) => tick >= b.tick && tick < b.tick + b.length)?.meter ?? { den: 4 };
-      events.push({ tick, t: swingTick(tick, meter), type: 'chord', chord: ci, dur: end - tick, vel: k === 0 ? 80 : 60, inst: c.inst });
+    const sec = instances[c.inst].section;
+    layers.forEach((layer, li) => {
+      const o = sec.comp?.[layer.id] || {};
+      if (o.on === false) return;
+      const rhythm = o.rhythm || layer.rhythm;
+      const hits = [];
+      for (const b of bars) {
+        if (b.tick + b.length <= c.tick || b.tick >= c.end) continue;
+        for (const h of compBar(b.meter, rhythm, b.bar)) {
+          const tick = b.tick + h.at;
+          if (tick >= c.tick && tick < c.end) hits.push({ ...h, tick });
+        }
+      }
+      // Sparse rhythms still sound a chord that starts mid-bar.
+      if (['sustain', 'anticipate', 'charleston'].includes(rhythm) && !hits.some((h) => Math.abs(h.tick - c.tick) < 30))
+        hits.unshift({ tick: c.tick, dur: c.end - c.tick, vel: 78, arp: null });
+      for (const h of hits) {
+        const meter = bars.find((b) => h.tick >= b.tick && h.tick < b.tick + b.length)?.meter ?? { den: 4 };
+        const dur = Math.min(h.dur, c.end - h.tick);
+        events.push({ tick: h.tick, t: swingTick(h.tick, meter), type: 'chord', chord: ci, layer: li, arp: h.arp, dur, vel: h.vel, inst: c.inst });
+      }
     });
   });
 
@@ -159,9 +176,36 @@ export function buildTimeline(song, opts = {}) {
 }
 
 const ORDER = { click: 0, drum: 1, bass: 2, chord: 3, melody: 4 };
+
+const isNoChord = (sym) => /^(n\.?c\.?|-)$/i.test(String(sym).trim());
+
+/** Chord spans for an instance's bass line, with gaps filled by the last harmony heard. */
+function bassSpans(chords, inst) {
+  const end = inst.start + inst.length;
+  const inside = chords.filter((c) => c.end > inst.start && c.tick < end);
+  const before = [...chords].reverse().find((c) => c.tick < inst.start);
+  const spans = [];
+  let cursor = inst.start;
+  let last = before?.chord ?? inside[0]?.chord ?? null;
+  for (const c of inside) {
+    const from = Math.max(c.tick, inst.start);
+    if (from > cursor && last) spans.push({ at: cursor - inst.start, end: from - inst.start, chord: last });
+    spans.push({ at: from - inst.start, end: Math.min(end, c.end) - inst.start, chord: c.chord });
+    cursor = Math.min(end, c.end);
+    last = c.chord;
+  }
+  if (cursor < end && last) spans.push({ at: cursor - inst.start, end: end - inst.start, chord: last });
+  return spans;
+}
 const order = (e) => ORDER[e.type];
 
-/** Index of the chord sounding at a tick (or -1). */
+/** Index of the chord sounding at a tick, or -1 (also -1 in an N.C. stretch). */
+export function soundingChordAt(tl, tick) {
+  const i = chordIndexAt(tl, tick);
+  return i >= 0 && tick < tl.chords[i].end ? i : -1;
+}
+
+/** Index of the last chord that started at or before a tick (or -1). */
 export function chordIndexAt(tl, tick) {
   let lo = -1;
   for (let i = 0; i < tl.chords.length; i++) {

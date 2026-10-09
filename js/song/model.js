@@ -73,6 +73,8 @@ export function createSection(partial = {}) {
       .filter((c) => c && typeof c.sym === 'string')
       .map((c) => ({ at: Math.max(0, c.at | 0), sym: c.sym, ...(typeof c.gtr === 'string' ? { gtr: c.gtr } : {}) })),
     gtrPos: Number.isInteger(partial.gtrPos) ? Math.min(15, Math.max(1, partial.gtrPos)) : null, // melody position lock
+    // Per-section comping overrides: { [layerId]: { on?: boolean, rhythm?: string } }
+    comp: sanitizeSectionComp(partial.comp),
     melody: (partial.melody || []).map((n) => ({ at: n.at | 0, dur: Math.max(1, n.dur | 0), pitch: n.pitch | 0, vel: n.vel ?? 90 })),
     bass: partial.bass?.notes ? { notes: partial.bass.notes } : { gen: { style: partial.bass?.gen?.style ?? 'root5' } },
     drums: partial.drums?.steps ? { steps: partial.drums.steps } : { gen: { style: partial.drums?.gen?.style ?? 'rock' } },
@@ -95,6 +97,7 @@ export function createSong(partial = {}) {
   if (!arrangement.length) arrangement = sections.map((s) => ({ section: s.id, repeat: 1 }));
   return {
     v: VERSION,
+    comp: sanitizeLayers(partial.comp),
     title: partial.title || 'Untitled sketch',
     tempo: clampInt(partial.tempo, 30, 300, 100),
     swing: Math.min(0.5, Math.max(0, +partial.swing || 0)),
@@ -159,9 +162,12 @@ export function withChord(chords, at, sym) {
 }
 
 /**
- * Quick chord entry: "Dm9 G13 | Cmaj9 % | F/G" → chords for a section.
- * Bars are separated by '|'. Chords in a bar spread over its group slots.
- * '%' repeats the previous bar, '.' or '-' holds. Returns { chords, bars }.
+ * Quick chord entry. Bars are separated by '|', and each bar lists one token per chord slot
+ * (meter group), '.' meaning "keep the previous chord in this bar":
+ *     "Dm9 . G13 . | Cmaj9 . . . | % | -"
+ * Shorter bars are spread over the slots ("Dm9 G13" = first and middle slot).
+ * '%' repeats the previous bar; '-' (or N.C.) is a bar with no chord (no comping there).
+ * Returns { chords, bars }.
  */
 export function parseChordText(text, meter) {
   const bt = barTicks(meter);
@@ -175,6 +181,7 @@ export function parseChordText(text, meter) {
   bars.forEach((bar, bi) => {
     let tokens = bar.split(/\s+/).filter(Boolean);
     if (tokens.length === 1 && tokens[0] === '%') tokens = prevBar;
+    if (tokens.length === 1 && /^(-|n\.?c\.?)$/i.test(tokens[0])) tokens = [];
     prevBar = tokens;
     const n = tokens.length;
     tokens.forEach((tok, i) => {
@@ -188,15 +195,51 @@ export function parseChordText(text, meter) {
   return { chords: [...dedup.values()].sort((a, b) => a.at - b.at), bars: Math.max(1, bars.length) };
 }
 
-/** Inverse of parseChordText, for showing a section as text. */
+/** Inverse of parseChordText: one token per slot, '.' for held slots, '-' for an empty bar. */
 export function chordText(sec) {
   const bt = barTicks(sec.meter);
+  const starts = groupStarts(sec.meter);
   const out = [];
   for (let b = 0; b < sec.bars; b++) {
-    const inBar = sec.chords.filter((c) => c.at >= b * bt && c.at < (b + 1) * bt).map((c) => c.sym);
-    out.push(inBar.length ? inBar.join(' ') : '.');
+    const slots = starts.map((g) => sec.chords.find((c) => c.at === b * bt + g)?.sym ?? '.');
+    out.push(slots.every((x) => x === '.') ? '-' : slots.join(' '));
   }
   return out.join(' | ');
+}
+
+// --- comping layers ------------------------------------------------------------
+
+export const COMP_SOUNDS = ['jazzGuitar', 'nylon', 'piano', 'epiano', 'epiano2', 'organ', 'vibes', 'pad', 'strings'];
+const RHYTHM_IDS = ['sustain', 'beats', 'charleston', 'anticipate', 'offbeat', 'funk', 'bossa', 'arpUp', 'arpUpDown', 'off'];
+const VOICING_IDS = ['guitar', 'piano', 'rh'];
+export const DEFAULT_LAYER = { id: 'l1', sound: 'jazzGuitar', voicing: 'guitar', rhythm: 'sustain', vol: 0.8 };
+
+export function makeLayer(partial = {}) {
+  return {
+    id: typeof partial.id === 'string' && partial.id ? partial.id : uid(),
+    sound: COMP_SOUNDS.includes(partial.sound) ? partial.sound : 'piano',
+    voicing: VOICING_IDS.includes(partial.voicing) ? partial.voicing : 'piano',
+    rhythm: RHYTHM_IDS.includes(partial.rhythm) ? partial.rhythm : 'sustain',
+    vol: Math.min(1, Math.max(0, partial.vol ?? 0.8)),
+  };
+}
+
+function sanitizeLayers(layers) {
+  if (!Array.isArray(layers) || !layers.length) return [{ ...DEFAULT_LAYER }];
+  const seen = new Set();
+  return layers.slice(0, 6).map(makeLayer).filter((l) => !seen.has(l.id) && seen.add(l.id));
+}
+
+function sanitizeSectionComp(comp) {
+  const out = {};
+  if (comp && typeof comp === 'object')
+    for (const [id, o] of Object.entries(comp)) {
+      const v = {};
+      if (typeof o?.on === 'boolean') v.on = o.on;
+      if (RHYTHM_IDS.includes(o?.rhythm)) v.rhythm = o.rhythm;
+      if (Object.keys(v).length) out[id] = v;
+    }
+  return out;
 }
 
 function clampInt(v, lo, hi, dflt) {

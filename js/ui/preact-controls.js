@@ -33,8 +33,10 @@ export function Toggle({ label, value, onChange, title }) {
 
 /** options: [{ value, label }] or [{ group, options }] */
 export function Select({ label, value, options, onChange, title }) {
-  const opt = (o) => html`<option value=${o.value}>${o.label}</option>`;
-  const sel = html`<select class="select" value=${value} title=${title || null} aria-label=${label || title || null} onChange=${(e) => onChange(e.target.value)}>
+  // Values are compared as strings: a number here would make Preact re-set the <select> on
+  // every render, which makes open dropdowns flicker/close while the playhead updates.
+  const opt = (o) => html`<option value=${String(o.value)}>${o.label}</option>`;
+  const sel = html`<select class="select" value=${String(value)} title=${title || null} aria-label=${label || title || null} onChange=${(e) => onChange(e.target.value)}>
     ${options.map((o) => (o.group ? html`<optgroup label=${o.group}>${o.options.map(opt)}</optgroup>` : opt(o)))}
   </select>`;
   return label ? html`<${Field} label=${label}>${sel}<//>` : sel;

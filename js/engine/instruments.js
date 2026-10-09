@@ -15,6 +15,11 @@ export const SOUNDS = {
   bass: { label: 'Upright bass', file: 'acoustic_bass', range: [28, 64], release: 0.12, gain: 1.2 },
   fingerBass: { label: 'Electric bass', file: 'electric_bass_finger', range: [28, 64], release: 0.12, gain: 1.1 },
   altoSax: { label: 'Alto sax', file: 'alto_sax', range: [49, 82], release: 0.12, gain: 0.9 },
+  epiano2: { label: 'FM e-piano', file: 'electric_piano_2', range: [33, 96], release: 0.3, gain: 0.85 },
+  organ: { label: 'Organ', file: 'drawbar_organ', range: [36, 96], release: 0.08, gain: 0.55 },
+  vibes: { label: 'Vibraphone', file: 'vibraphone', range: [48, 90], release: 0.6, gain: 0.8 },
+  pad: { label: 'Warm pad', file: 'pad_2_warm', range: [36, 90], release: 0.9, gain: 0.6 },
+  strings: { label: 'Strings', file: 'string_ensemble_1', range: [36, 90], release: 0.5, gain: 0.6 },
 };
 
 const noteFile = (m) => `${FLAT_NAMES[m % 12]}${Math.floor(m / 12) - 1}.mp3`;

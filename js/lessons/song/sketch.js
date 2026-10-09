@@ -18,7 +18,10 @@ import {
   unitTicks,
   uid,
   SECTION_COLORS,
+  COMP_SOUNDS,
+  makeLayer,
 } from '../../song/model.js';
+import { COMP_RHYTHMS, COMP_VOICINGS } from '../../song/generate/comp.js';
 import { DRUM_STYLES } from '../../song/generate/drums.js';
 import { BASS_STYLES } from '../../song/generate/bass.js';
 import { parseChord, transposeSymbol, PROGRESSIONS, realize, randomProgression } from '../../lib/chords.js';
@@ -28,6 +31,7 @@ import { Field, Select, Stepper, Seg, Vanilla } from '../../ui/preact-controls.j
 import { SOUNDS } from '../../engine/instruments.js';
 import { PianoRoll } from './pianoroll.js';
 import { DrumGrid } from './drumgrid.js';
+import { midiParts } from '../../song/midi.js';
 
 const toOptions = (obj) => Object.entries(obj).map(([value, label]) => ({ value, label }));
 const SCALE_OPTIONS = SCALE_GROUPS.map((g) => ({ group: g.label, options: g.ids.map((id) => ({ value: id, label: SCALES[id].name })) }));
@@ -43,6 +47,7 @@ export function Sketch({ app }) {
   const { songs } = app;
   return html`<div class="sketch">
     <${SongSettings} app=${app} song=${song} />
+    <${CompPanel} app=${app} song=${song} />
     <${Arrangement} app=${app} song=${song} />
     <div class="sketch-toolbar">
       <span class="field-label">Sections</span>
@@ -95,6 +100,80 @@ function SongSettings({ app, song }) {
     ${song.transpose !== 0 &&
     html`<p class="muted transpose-note">Chords are entered in ${pretty(song.key)}; playback, chord pictures and Practice are in ${pretty(transposeSymbol(song.key, song.transpose))}.</p>`}
   </section>`;
+}
+
+// --- comping layers (song-wide) ----------------------------------------------------
+
+const SOUND_OPTIONS = COMP_SOUNDS.map((id) => ({ value: id, label: SOUNDS[id].label }));
+const GUITARISH = new Set(['jazzGuitar', 'nylon']);
+
+function CompPanel({ app, song }) {
+  const { songs } = app;
+  const set = (i, patch, key) => songs.update((d) => Object.assign(d.comp[i], patch), key);
+  return html`<section class="panel comp-panel">
+    <div class="comp-head">
+      <span class="field-label">Comping · who plays the chords, and how</span>
+      <button
+        class="btn"
+        type="button"
+        disabled=${song.comp.length >= 6}
+        onClick=${() =>
+          songs.update((d) => {
+            const used = new Set(d.comp.map((l) => l.sound));
+            const sound = ['piano', 'pad', 'epiano', 'jazzGuitar', 'strings', 'organ'].find((x) => !used.has(x)) ?? 'piano';
+            d.comp.push(makeLayer({ sound, voicing: GUITARISH.has(sound) ? 'guitar' : sound === 'pad' || sound === 'strings' ? 'rh' : 'piano', rhythm: sound === 'pad' || sound === 'strings' ? 'sustain' : 'charleston', vol: 0.6 }));
+          })}
+      >
+        ＋ Add layer
+      </button>
+    </div>
+    ${song.comp.map(
+      (l, i) => html`<div class="comp-layer" key=${l.id}>
+        <${Select}
+          title="Instrument"
+          value=${l.sound}
+          options=${SOUND_OPTIONS}
+          onChange=${(v) => set(i, { sound: v, ...(GUITARISH.has(v) !== GUITARISH.has(l.sound) ? { voicing: GUITARISH.has(v) ? 'guitar' : 'piano' } : {}) })}
+        />
+        <${Select} title="Voicing" value=${l.voicing} options=${toOptions(COMP_VOICINGS)} onChange=${(v) => set(i, { voicing: v })} />
+        <${Select} title="Rhythm (sections can override)" value=${l.rhythm} options=${toOptions(COMP_RHYTHMS)} onChange=${(v) => set(i, { rhythm: v })} />
+        <label class="vol" title="Volume">
+          <span aria-hidden="true">🔉</span>
+          <input type="range" min="0" max="1" step="0.05" value=${l.vol} onInput=${(e) => set(i, { vol: +e.target.value }, `vol${l.id}`)} aria-label="Layer volume" />
+        </label>
+        <button class="arr-remove" type="button" title="Remove layer" disabled=${song.comp.length === 1} onClick=${() => songs.update((d) => d.comp.splice(i, 1))}>×</button>
+      </div>`,
+    )}
+  </section>`;
+}
+
+/** Per-section switches for each comping layer: on/off and a rhythm override. */
+function SectionComp({ song, sec, edit }) {
+  return html`<div class="sec-comp">
+    ${song.comp.map((l) => {
+      const o = sec.comp?.[l.id] || {};
+      const on = o.on !== false;
+      const setO = (patch) =>
+        edit((s) => {
+          const next = { ...(s.comp[l.id] || {}), ...patch };
+          for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+          if (Object.keys(next).length) s.comp[l.id] = next;
+          else delete s.comp[l.id];
+        });
+      return html`<span class=${`sec-comp-item${on ? '' : ' off'}`}>
+        <button type="button" class=${`chip${on ? ' active' : ''}`} title=${on ? 'Mute this layer in this section' : 'Play this layer in this section'} onClick=${() => setO({ on: on ? false : undefined })}>
+          ${SOUNDS[l.sound].label}
+        </button>
+        ${on &&
+        html`<${Select}
+          title="Rhythm in this section"
+          value=${o.rhythm || ''}
+          options=${[{ value: '', label: `${COMP_RHYTHMS[l.rhythm]} (song)` }, ...toOptions(COMP_RHYTHMS).filter((x) => x.value !== 'off')]}
+          onChange=${(v) => setO({ rhythm: v || undefined })}
+        />`}
+      </span>`;
+    })}
+  </div>`;
 }
 
 // --- arrangement: colored blocks, drag to reorder ----------------------------------
@@ -323,17 +402,26 @@ function snapToGroup(meter, offset) {
   return best;
 }
 
-/** The section's first instance in the timeline, and the playhead relative to it (if playing there). */
+/** The section's first instance in the timeline. */
 function useSectionTime(app, sec) {
   useStore(app.songs, (s) => s.song);
   const tl = app.timeline();
   const inst = tl.instances.find((i) => i.section.id === sec.id);
+  return { tl, inst };
+}
+
+/**
+ * Playhead line over a roll or grid. It subscribes to the playhead on its own, so the tab
+ * around it (with its dropdowns) doesn't re-render on every tick.
+ */
+function PlayheadLine({ app, sec, offset, scale, height }) {
   const rel = useStore(app.now, (s) => {
     const i = app.timeline().instances.find((x) => x.section.id === sec.id && s.tick >= x.start && s.tick < x.start + x.length);
-    return i ? Math.floor((s.tick - i.start) / 30) * 30 : null;
+    return i ? Math.floor((s.tick - i.start) / 15) * 15 : null;
   });
   const playing = useStore(app.ui, (s) => s.playing);
-  return { tl, inst, playhead: playing ? rel : null };
+  if (!playing || rel == null) return null;
+  return html`<div class="playhead-line" style=${{ left: `${offset + rel * scale}px`, height: `${height}px` }}></div>`;
 }
 
 function chordSpans(tl, inst) {
@@ -391,6 +479,7 @@ function ChordsTab({ app, song, sec, edit }) {
       </button>
       <${QuickEntry} sec=${sec} edit=${edit} />
     </div>
+    <${SectionComp} song=${song} sec=${sec} edit=${edit} />
     <${ChordGrid} app=${app} sec=${sec} edit=${edit} tl=${tl} view=${chordView} />
   </div>`;
 }
@@ -405,34 +494,42 @@ function ChordGrid({ app, sec, edit, tl, view }) {
   const setLock = (at, key) => edit((s) => (s.chords = s.chords.map((c) => (c.at === at ? (key ? { ...c, gtr: key } : { at: c.at, sym: c.sym }) : c))));
 
   return html`<div class=${`chord-grid view-${view}`} style=${{ '--slots': perBar }}>
-    ${bars.map(
-      (barSlots, b) => html`<div class="bar">
+    ${bars.map((barSlots, b) => {
+      lastSym = ''; // chords hold within a bar only; an empty bar is "no chord"
+      const emptyBar = barSlots.every((slot) => !chordAtSlot(sec, slot.at));
+      return html`<div class=${`bar${emptyBar ? ' nc' : ''}`}>
         <span class="bar-num">${b + 1}</span>
         <div class="bar-slots">
-          ${barSlots.map((slot) => {
+          ${barSlots.map((slot, si) => {
             const sym = chordAtSlot(sec, slot.at);
             const held = !sym && lastSym;
             if (sym) lastSym = sym;
+            const ncHint = emptyBar && si === 0;
             const bad = sym && !parseChord(sym);
             const occ = sym && !bad ? occurrence(slot.at) : null;
             return html`<div class="slot-cell">
               <input
                 class=${`slot${bad ? ' invalid' : ''}${sym ? ' has' : ''}${sym.length > 6 ? ' long' : ''}`}
                 value=${sym}
-                placeholder=${held ? '·' : ''}
-                title=${bad ? 'Can’t read this chord' : held ? `${lastSym} continues` : 'Type a chord, e.g. Dm9, G13, C/D'}
+                placeholder=${held ? '·' : ncHint ? 'N.C.' : ''}
+                title=${bad ? 'Can’t read this chord' : held ? `${lastSym} continues` : ncHint ? 'No chord in this bar: comping rests, the bass keeps going. Type a chord or % to fill it.' : 'Type a chord, e.g. Dm9, G13, C/D'}
                 spellcheck="false"
                 autocomplete="off"
                 aria-label=${`Bar ${b + 1}, slot ${barSlots.indexOf(slot) + 1}`}
-                onInput=${(e) => edit((s) => (s.chords = withChord(s.chords, slot.at, e.target.value)), `chord${sec.id}${slot.at}`)}
+                onInput=${(e) => {
+                  let v = e.target.value;
+                  // '%' = the chord sounding just before this slot (repeat)
+                  if (v.trim() === '%') v = [...sec.chords].filter((c) => c.at < slot.at && !/^(n\.?c\.?|-)$/i.test(c.sym)).pop()?.sym ?? '';
+                  edit((s) => (s.chords = withChord(s.chords, slot.at, v)), `chord${sec.id}${slot.at}`);
+                }}
               />
               ${occ && view === 'guitar' && html`<${GuitarPick} app=${app} occ=${occ} onLock=${(key) => setLock(slot.at, key)} />`}
               ${occ && view === 'piano' && html`<${PianoMini} occ=${occ} onClick=${() => app.actions.audition([...occ.piano.lh, ...occ.piano.rh], 'piano')} />`}
             </div>`;
           })}
         </div>
-      </div>`,
-    )}
+      </div>`;
+    })}
   </div>`;
 }
 
@@ -529,7 +626,32 @@ const SNAPS = [
 
 function MelodyTab({ app, song, sec, edit }) {
   const st = useStore(app.ui);
-  const { tl, inst, playhead } = useSectionTime(app, sec);
+  const { tl, inst } = useSectionTime(app, sec);
+  const [midi, setMidi] = useState(null); // { parts, pick } while choosing a track to import
+  const fileRef = useRef(null);
+  const importPart = (part) => {
+    const bt = barTicks(sec.meter);
+    const first = Math.min(...part.notes.map((n) => n.tick));
+    const shift = Math.floor(first / bt) * bt; // start at the bar of the first note
+    const notes = part.notes.map((n) => ({ at: n.tick - shift, dur: n.dur, pitch: n.pitch - song.transpose, vel: n.vel }));
+    const end = Math.max(...notes.map((n) => n.at + n.dur));
+    edit((s) => {
+      s.melody = notes;
+      s.bars = Math.min(64, Math.max(s.bars, Math.ceil(end / bt)));
+    });
+    app.actions.toast(`Imported ${notes.length} notes from “${part.name}”`);
+    setMidi(null);
+  };
+  const onFile = async (file) => {
+    try {
+      const parts = midiParts(await file.arrayBuffer());
+      if (!parts.length) return app.actions.toast('No notes found in that MIDI file');
+      if (parts.length === 1) importPart(parts[0]);
+      else setMidi({ parts, pick: parts[0].id });
+    } catch (err) {
+      app.actions.toast(`Couldn’t read that MIDI file (${err.message})`);
+    }
+  };
   const len = sec.bars * barTicks(sec.meter);
   const pitches = sec.melody.map((n) => n.pitch + song.transpose);
   const lo = Math.min(55, ...pitches.map((p) => p - 3));
@@ -553,14 +675,38 @@ function MelodyTab({ app, song, sec, edit }) {
         options=${[{ value: '', label: 'Guitar: auto position' }, ...Array.from({ length: 13 }, (_, i) => ({ value: i + 1, label: `Guitar: position ${i + 1}` }))]}
         onChange=${(v) => edit((s) => (s.gtrPos = v ? +v : null))}
       />
+      <button class="btn" type="button" title="Take the melody from a MIDI file" onClick=${() => fileRef.current.click()}>⤒ Import MIDI</button>
+      <input
+        type="file"
+        accept=".mid,.midi,audio/midi"
+        hidden
+        ref=${fileRef}
+        onChange=${(e) => {
+          if (e.target.files[0]) onFile(e.target.files[0]);
+          e.target.value = '';
+        }}
+      />
       ${sec.melody.length > 0 && html`<button class="btn" type="button" onClick=${() => confirm('Clear this melody?') && edit((s) => (s.melody = []))}>Clear</button>`}
     </div>
+    ${midi &&
+    html`<div class="midi-pick">
+      <span>Which part is the melody?</span>
+      <${Select}
+        title="MIDI part"
+        value=${midi.pick}
+        options=${midi.parts.map((p) => ({ value: p.id, label: `${p.name} · ${p.notes.length} notes${p.suggested ? ' (suggested)' : ''}` }))}
+        onChange=${(v) => setMidi({ ...midi, pick: v })}
+      />
+      <button class="btn btn-primary" type="button" onClick=${() => importPart(midi.parts.find((p) => p.id === midi.pick))}>Import</button>
+      <button class="btn" type="button" onClick=${() => setMidi(null)}>Cancel</button>
+    </div>`}
     <p class="muted hint">
       ${recording
         ? 'Recording — play along on ⌨ A W S E D F T G Y H U J K (Z / X = octave down / up) or your MIDI keyboard.'
         : 'Click to add a note, drag to move or lengthen it, double-click to delete. Shaded rows are chord tones.'}
     </p>
     <div class="roll-scroll">
+      <${PlayheadLine} app=${app} sec=${sec} offset=${38} scale=${0.1} height=${18 + (hi - lo + 1) * 12} />
       <${PianoRoll}
         notes=${sec.melody.map((n) => ({ ...n, pitch: n.pitch + song.transpose }))}
         length=${len}
@@ -570,7 +716,6 @@ function MelodyTab({ app, song, sec, edit }) {
         barTicks=${barTicks(sec.meter)}
         beatTicks=${unitTicks(sec.meter.den)}
         chords=${chordSpans(tl, inst)}
-        playhead=${playhead}
         pxPerTick=${0.1}
         onChange=${(notes) => edit((s) => (s.melody = notes.map((n) => ({ ...n, pitch: n.pitch - song.transpose }))))}
         onAudition=${(p) => app.actions.audition([p], st.melodySound)}
@@ -582,7 +727,7 @@ function MelodyTab({ app, song, sec, edit }) {
 // --- bass tab ---------------------------------------------------------------------
 
 function BassTab({ app, song, sec, edit }) {
-  const { tl, inst, playhead } = useSectionTime(app, sec);
+  const { tl, inst } = useSectionTime(app, sec);
   const bassSound = useStore(app.ui, (s) => s.bassSound);
   const len = sec.bars * barTicks(sec.meter);
   const custom = !!sec.bass.notes;
@@ -604,6 +749,7 @@ function BassTab({ app, song, sec, edit }) {
     </div>
     <p class="muted hint">${custom ? 'Edited by hand. Pick a style to regenerate it from the chords.' : 'Generated from the chords — edit any note to make it your own.'}</p>
     <div class="roll-scroll">
+      <${PlayheadLine} app=${app} sec=${sec} offset=${38} scale=${0.1} height=${18 + 28 * 12} />
       <${PianoRoll}
         notes=${notes.map((n) => ({ ...n, pitch: n.pitch + song.transpose }))}
         length=${len}
@@ -613,7 +759,6 @@ function BassTab({ app, song, sec, edit }) {
         barTicks=${barTicks(sec.meter)}
         beatTicks=${unitTicks(sec.meter.den)}
         chords=${chordSpans(tl, inst)}
-        playhead=${playhead}
         pxPerTick=${0.1}
         onChange=${(next) => edit((s) => (s.bass = { notes: next.map((n) => ({ ...n, pitch: n.pitch - song.transpose })) }))}
         onAudition=${(p) => app.actions.audition([p], bassSound)}
@@ -625,7 +770,7 @@ function BassTab({ app, song, sec, edit }) {
 // --- drums tab --------------------------------------------------------------------
 
 function DrumsTab({ app, sec, edit }) {
-  const { tl, playhead } = useSectionTime(app, sec);
+  const { tl } = useSectionTime(app, sec);
   const len = sec.bars * barTicks(sec.meter);
   const custom = !!sec.drums.steps;
   const hits = custom ? sec.drums.steps : tl.generated[sec.id]?.drums ?? [];
@@ -640,12 +785,12 @@ function DrumsTab({ app, sec, edit }) {
     </div>
     <p class="muted hint">${custom ? 'Edited by hand. Pick a style to start over.' : 'Generated for this meter — click any cell to make it your own.'}</p>
     <div class="roll-scroll">
+      <${PlayheadLine} app=${app} sec=${sec} offset=${84} scale=${22 / 120} height=${8 + 9 * 25} />
       <${DrumGrid}
         hits=${hits}
         length=${len}
         barTicks=${barTicks(sec.meter)}
         groupTicks=${groupStarts(sec.meter)}
-        playhead=${playhead}
         onChange=${(next) => edit((s) => (s.drums = { steps: next }))}
         onAudition=${(voice, vel) => app.actions.auditionDrum(voice, vel)}
       />

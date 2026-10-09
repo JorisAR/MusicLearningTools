@@ -27,6 +27,7 @@ import {
   shapeLabel,
 } from '../../lib/guitar.js';
 import { playMidi, playSequence, startDrone } from '../../lib/audio.js';
+import { perStringPatterns, cellKey } from '../../lib/patterns.js';
 
 loadCss(new URL('./caged-scales.css', import.meta.url));
 
@@ -36,6 +37,9 @@ const DEFAULTS = {
   scale: 'major',
   compareTo: 'auto', // auto | prev | <scale id>
   shape: 'all', // all | C | A | G | E | D
+  system: 'caged', // caged | 3nps | boxes | linear | arp
+  pattern: 'all', // 3NPS / box number, or all
+  string: '0', // linear: 0 = low E … 5 = high e
   labels: 'names', // names | degrees | none
   roots: '1',
   chord: '0', // 0 | 3 (triad) | 7 (seventh chord)
@@ -107,6 +111,29 @@ export default {
       value: state.shape,
       onChange: (shape) => set({ shape }),
     });
+    const SYSTEMS = [
+      { value: 'caged', label: 'CAGED', title: 'Five shapes built around the C-A-G-E-D chord forms' },
+      { value: '3nps', label: '3 per string', title: 'Seven patterns with three notes on every string' },
+      { value: 'boxes', label: 'Pentatonic boxes', title: 'The five pentatonic boxes (other scale notes as passing tones)' },
+      { value: 'linear', label: 'One string', title: 'The scale along a single string' },
+      { value: 'arp', label: 'Arpeggios', title: 'Only the chord tones, per CAGED shape' },
+    ];
+    const systemCtl = segmented({ label: 'System', options: SYSTEMS, value: state.system, onChange: (system) => set({ system, pattern: 'all' }) });
+    // The pattern picker changes with the system, so it's rebuilt when its options change.
+    const patternWrap = h('div', { class: 'pattern-wrap' });
+    let patternSig = '';
+    function renderPatternCtl(options, value, label, onChange) {
+      const sig = label + options.map((o) => o.value + o.label).join();
+      if (sig !== patternSig) {
+        patternSig = sig;
+        patternWrap.replaceChildren(segmented({ label, options, value, onChange }).el);
+      }
+      patternWrap.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.value === String(value));
+        b.setAttribute('aria-pressed', b.dataset.value === String(value));
+      });
+    }
+
     const chordCtl = segmented({
       label: 'Chord tones',
       options: [
@@ -199,7 +226,8 @@ export default {
         'section',
         { class: 'panel controls' },
         h('div', { class: 'controls-row' }, keyCtl.el),
-        h('div', { class: 'controls-row' }, scaleCtl.el, shapeCtl.el, chordCtl.el),
+        h('div', { class: 'controls-row' }, scaleCtl.el, systemCtl.el),
+        h('div', { class: 'controls-row' }, shapeCtl.el, patternWrap, chordCtl.el),
         h(
           'div',
           { class: 'ladder-wrap' },
@@ -299,7 +327,30 @@ export default {
           : shapeInstances(rootPc, fam, state.shape, frets, tuning);
       const parInstances =
         state.shape === 'all' ? null : shapeInstances(rootPc, parScale.family, state.shape, frets, tuning);
+
+      // Which cells belong to the selected pattern, per system.
+      let patterns = [];
+      let selected = [];
+      let cellIn;
+      const system = state.system;
+      if (system === '3nps' || system === 'boxes') {
+        const pent = sc.intervals.length === 5;
+        const skeleton = system === 'boxes' && !pent ? SCALES[`${fam}Pentatonic`].intervals : sc.intervals;
+        const per = system === 'boxes' || skeleton.length <= 5 ? 2 : 3;
+        patterns = perStringPatterns(rootPc, skeleton, per, frets, { extra: sc.intervals, tuning });
+        selected = state.pattern === 'all' ? patterns : patterns.filter((p) => String(p.num) === state.pattern);
+        const keys = new Set(selected.flatMap((p) => p.cells.map((c) => cellKey(c.s, c.f))));
+        cellIn = (s, f) => keys.has(cellKey(s, f));
+      } else if (system === 'linear') {
+        cellIn = (s) => s === +state.string;
+      } else {
+        cellIn = (s, f) => state.shape === 'all' || instances.some((inst) => inInstance(inst, s, f));
+      }
       return {
+        system,
+        patterns,
+        selected,
+        cellIn,
         id,
         scale: sc,
         parId,
@@ -316,17 +367,21 @@ export default {
 
     function render() {
       const v = compute();
-      const { scale: sc, notes, parNotes, instances, parInstances, fam } = v;
-      const all = state.shape === 'all';
-      const chordIvs = state.chord === '7' ? sc.seventh : state.chord === '3' ? sc.triad : [];
+      const { scale: sc, notes, parNotes, instances, parInstances, fam, system } = v;
+      const caged = system === 'caged' || system === 'arp';
+      const all = caged ? state.shape === 'all' : system === 'linear' ? false : state.pattern === 'all';
+      // Arpeggios: only chord tones (7th chord unless "Triad" is picked).
+      const chordMode = system === 'arp' ? (state.chord === '3' ? '3' : '7') : state.chord;
+      const chordIvs = chordMode === '7' ? sc.seventh : chordMode === '3' ? sc.triad : [];
       const chordSet = new Set(chordIvs.map((iv) => mod12(v.rootPc + iv)));
       const map = new Map();
 
       for (let s = 0; s < tuning.midi.length; s++) {
         for (let f = 0; f <= v.frets; f++) {
           const pc = mod12(midiAt(s, f, tuning));
-          const note = notes.get(pc);
-          const inShape = all || instances.some((inst) => inInstance(inst, s, f));
+          let note = notes.get(pc);
+          if (system === 'arp' && !chordSet.has(pc)) note = null;
+          const inShape = v.cellIn(s, f);
 
           if (note) {
             const classes = [];
@@ -339,27 +394,58 @@ export default {
             if (on('compare') && !parNotes.has(pc)) classes.push('changed');
             map.set(`${s}:${f}`, { label: labelFor(note), classes });
           } else if (on('compare') && parNotes.has(pc)) {
-            const inParShape = all || parInstances.some((inst) => inInstance(inst, s, f));
+            const inParShape = caged ? all || parInstances.some((inst) => inInstance(inst, s, f)) : inShape;
             if (!inParShape) continue;
             map.set(`${s}:${f}`, { label: labelFor(parNotes.get(pc)), classes: ['ghost'] });
           }
         }
       }
 
-      const regions = allShapeInstances(v.rootPc, fam, v.frets, tuning).map((inst) => ({
-        min: inst.min,
-        max: inst.max,
-        label: shapeLabel(inst.id, fam),
-        active: !all && inst.id === state.shape,
-        className: all ? 'soft' : inst.id === state.shape ? '' : 'hidden-band',
-        onClick: () => set({ shape: state.shape === inst.id ? 'all' : inst.id }),
-      }));
+      const regions = caged
+        ? allShapeInstances(v.rootPc, fam, v.frets, tuning).map((inst) => ({
+            min: inst.min,
+            max: inst.max,
+            label: shapeLabel(inst.id, fam),
+            active: !all && inst.id === state.shape,
+            className: all ? 'soft' : inst.id === state.shape ? '' : 'hidden-band',
+            onClick: () => set({ shape: state.shape === inst.id ? 'all' : inst.id }),
+          }))
+        : v.patterns.map((p) => ({
+            min: p.min,
+            max: p.max,
+            label: String(p.num),
+            active: state.pattern === String(p.num),
+            className: all ? 'soft' : state.pattern === String(p.num) ? '' : 'hidden-band',
+            onClick: () => set({ pattern: state.pattern === String(p.num) ? 'all' : String(p.num) }),
+          }));
 
       board.update({ notes: map, regions });
-      if (state.shape !== lastShape) {
-        lastShape = state.shape;
+      const focusKey = `${system}${state.shape}${state.pattern}`;
+      if (focusKey !== lastShape) {
+        lastShape = focusKey;
         scrollToShape();
       }
+
+      // System-specific picker: CAGED shapes, pattern numbers, or a string.
+      shapeCtl.el.hidden = !caged;
+      patternWrap.hidden = caged;
+      if (system === 'linear') {
+        renderPatternCtl(
+          ['E', 'A', 'D', 'G', 'B', 'e'].map((n, i) => ({ value: String(i), label: `${n} string` })).reverse(),
+          state.string,
+          'String',
+          (string) => set({ string }),
+        );
+      } else if (!caged) {
+        const nums = [...new Set(v.patterns.map((p) => p.num))].sort((a, b) => a - b);
+        renderPatternCtl(
+          [{ value: 'all', label: 'All' }, ...nums.map((n) => ({ value: String(n), label: String(n), title: `Starts on scale degree ${n} on the low E string` }))],
+          state.pattern,
+          system === 'boxes' ? 'Box' : 'Pattern',
+          (pattern) => set({ pattern }),
+        );
+      }
+      systemCtl.set(state.system);
 
       // Sync controls (state may have changed via keyboard or URL).
       keyCtl.set(state.key);
@@ -397,8 +483,17 @@ export default {
               .filter(Boolean)
               .join('   ');
 
-      boardTitle.textContent =
-        `${pretty(state.key)} ${sc.name.toLowerCase()}` + (all ? ' · whole neck' : ` · ${shapeLabel(state.shape, fam)} shape`);
+      const where =
+        system === 'linear'
+          ? ` · ${['low E', 'A', 'D', 'G', 'B', 'high e'][+state.string]} string`
+          : system === '3nps'
+            ? all ? ' · 3 notes per string' : ` · 3NPS pattern ${state.pattern}`
+            : system === 'boxes'
+              ? all ? ' · pentatonic boxes' : ` · box ${state.pattern}`
+              : system === 'arp'
+                ? ` · ${chordMode === '3' ? 'triad' : '7th'} arpeggio${all ? 's' : ` · ${shapeLabel(state.shape, fam)} shape`}`
+                : all ? ' · whole neck' : ` · ${shapeLabel(state.shape, fam)} shape`;
+      boardTitle.textContent = `${pretty(state.key)} ${sc.name.toLowerCase()}${where}`;
       boardMood.textContent = sc.mood;
       playBtn.textContent = stopPlayback ? '■ Stop' : all ? '▶ Play scale' : '▶ Play shape';
       droneBtn.classList.toggle('active', !!drone);
@@ -457,8 +552,17 @@ export default {
         ),
       );
 
+      const SYSTEM_HINTS = {
+        '3nps': 'Three notes on every string: great for legato and speed. Pattern n starts on scale degree n on the low E string; click a number above the neck to isolate it.',
+        boxes:
+          v.scale.intervals.length === 5
+            ? 'The five pentatonic boxes, two notes per string. Box 1 starts on the root on the low E string.'
+            : `Pentatonic boxes of the ${v.fam} pentatonic, with the other scale notes as passing tones.`,
+        linear: 'One string at a time: hear the steps, and practise sliding between positions.',
+      };
       const shapeNote =
-        state.shape === 'all' ? 'Click a shape label above the neck (or press 1–5) to isolate it.' : shapeHint(v);
+        SYSTEM_HINTS[v.system] ??
+        (state.shape === 'all' ? 'Click a shape label above the neck (or press 1–5) to isolate it.' : shapeHint(v));
 
       info.replaceChildren(
         h(
@@ -557,19 +661,29 @@ export default {
         return;
       }
       const v = compute();
-      // Prefer a complete placement (root on the neck) over one clipped at the nut or last fret.
-      const inst = [...v.instances].sort((a, b) => completeness(b, v.frets) - completeness(a, v.frets))[0];
-      if (!inst) return;
       const cells = [];
       const seen = new Set();
-      for (let s = 0; s < tuning.midi.length; s++) {
-        const [lo, hi] = inst.windows[s];
-        for (let f = Math.max(0, lo); f <= Math.min(v.frets, hi); f++) {
-          const midi = midiAt(s, f, tuning);
-          if (v.notes.has(mod12(midi)) && !seen.has(midi)) {
-            seen.add(midi);
-            cells.push({ s, f, midi });
-          }
+      const chordPcs = new Set((state.chord === '3' ? v.scale.triad : v.scale.seventh).map((iv) => mod12(v.rootPc + iv)));
+      const push = (s, f) => {
+        const midi = midiAt(s, f, tuning);
+        if (!v.notes.has(mod12(midi)) || seen.has(midi)) return;
+        if (v.system === 'arp' && !chordPcs.has(mod12(midi))) return;
+        seen.add(midi);
+        cells.push({ s, f, midi });
+      };
+      if (v.system === '3nps' || v.system === 'boxes') {
+        const pat = v.selected[0] ?? v.patterns[0];
+        if (!pat) return;
+        for (const c of pat.cells) push(c.s, c.f);
+      } else if (v.system === 'linear') {
+        for (let f = 0; f <= Math.min(v.frets, 12); f++) push(+state.string, f);
+      } else {
+        // Prefer a complete placement (root on the neck) over one clipped at the nut or last fret.
+        const inst = [...v.instances].sort((a, b) => completeness(b, v.frets) - completeness(a, v.frets))[0];
+        if (!inst) return;
+        for (let s = 0; s < tuning.midi.length; s++) {
+          const [lo, hi] = inst.windows[s];
+          for (let f = Math.max(0, lo); f <= Math.min(v.frets, hi); f++) push(s, f);
         }
       }
       cells.sort((a, b) => a.midi - b.midi);
@@ -592,9 +706,17 @@ export default {
     // --- keyboard ----------------------------------------------------------
     function onKey(e) {
       if (e.target.closest?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
-      const shapes = ['all', ...CAGED_ORDER];
       const k = e.key.toLowerCase();
-      const idx = shapes.indexOf(state.shape);
+      // Arrows / numbers step through whatever the current system offers.
+      const sys = state.system;
+      const field = sys === 'caged' || sys === 'arp' ? 'shape' : sys === 'linear' ? 'string' : 'pattern';
+      const shapes =
+        field === 'shape'
+          ? ['all', ...CAGED_ORDER]
+          : field === 'string'
+            ? ['0', '1', '2', '3', '4', '5']
+            : ['all', ...[...new Set(compute().patterns.map((p) => String(p.num)))].sort()];
+      const idx = shapes.indexOf(state[field]);
       const li = MODE_LADDER.indexOf(state.scale);
       if (k === 'm') set({ scale: scale().family === 'major' ? 'minor' : 'major' });
       else if (k === ',') set({ scale: li === -1 ? 'major' : MODE_LADDER[Math.min(6, li + 1)] });
@@ -610,9 +732,9 @@ export default {
       else if (k === 'l') {
         const order = ['names', 'degrees', 'none'];
         set({ labels: order[(order.indexOf(state.labels) + 1) % 3] });
-      } else if (k === 'arrowright') set({ shape: shapes[(idx + 1) % shapes.length] });
-      else if (k === 'arrowleft') set({ shape: shapes[(idx - 1 + shapes.length) % shapes.length] });
-      else if (/^[0-5]$/.test(k)) set({ shape: shapes[+k] });
+      } else if (k === 'arrowright') set({ [field]: shapes[(idx + 1) % shapes.length] });
+      else if (k === 'arrowleft') set({ [field]: shapes[(idx - 1 + shapes.length) % shapes.length] });
+      else if (/^[0-9]$/.test(k) && shapes[+k] != null) set({ [field]: shapes[+k] });
       else if (k === ']' || k === '[') {
         const i = KEYS.indexOf(state.key);
         set({ key: KEYS[(i + (k === ']' ? 1 : -1) + 12) % 12] });

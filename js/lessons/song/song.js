@@ -13,7 +13,8 @@ import { songToMidi, midiToSong } from '../../song/midi.js';
 import { DEMOS, getDemo, newSong } from '../../song/demos.js';
 import { buildTimeline, chordIndexAt, instanceAt } from '../../song/timeline.js';
 import { createPlayer } from '../../engine/player.js';
-import { createMixer, getSampler, playDrum, playClick, SOUNDS } from '../../engine/instruments.js';
+import { createMixer, getSampler, playDrum, playClick } from '../../engine/instruments.js';
+import { voicingNotes } from '../../song/generate/comp.js';
 import { Toggle, Select, Seg } from '../../ui/preact-controls.js';
 import { Sketch } from './sketch.js';
 import { Practice } from './practice.js';
@@ -111,8 +112,8 @@ export default {
       for (const [part, muted] of Object.entries(ui.get().mutes)) mixer.setMuted(part, muted);
     };
     const loadSounds = () => {
-      const { comp, bassSound, melodySound } = ui.get();
-      const ids = [comp, bassSound];
+      const { bassSound, melodySound } = ui.get();
+      const ids = [...new Set([...songs.song.comp.map((l) => l.sound), bassSound])];
       if (songs.song.sections.some((s) => s.melody.length) || ui.get().keys) ids.push(melodySound);
       ui.patch({ loading: true });
       Promise.all(ids.map((id) => getSampler(id).load())).then(() => ui.patch({ loading: false }));
@@ -135,11 +136,14 @@ export default {
           break;
         case 'chord': {
           const c = timeline().chords[e.chord];
-          if (!c) break;
-          const guitarComp = st.comp === 'jazzGuitar' || st.comp === 'nylon';
-          const notes = guitarComp && c.guitar ? c.guitar.notes.map((n) => n.midi) : [...c.piano.lh, ...c.piano.rh];
+          const layer = songs.song.comp[e.layer ?? 0];
+          if (!c || !layer) break;
+          let notes = voicingNotes(c, layer.voicing);
+          if (e.arp != null) notes = [notes[e.arp % notes.length]];
+          const strum = layer.voicing === 'guitar' && notes.length > 1 ? 0.014 : 0;
           const dur = e.dur * spt * 0.96;
-          notes.forEach((m, i) => getSampler(st.comp).play(m, time + (guitarComp ? i * 0.014 : 0), dur, e.vel, mixer.bus.chords));
+          const vel = Math.round(e.vel * layer.vol * 1.15);
+          notes.forEach((m, i) => getSampler(layer.sound).play(m, time + i * strum, dur, vel, mixer.bus.chords));
           break;
         }
       }
@@ -295,7 +299,7 @@ export default {
       setUi(patch) {
         ui.patch(patch);
         if (patch.mutes && mixer) for (const [p, m] of Object.entries(ui.get().mutes)) mixer.setMuted(p, m);
-        if (('comp' in patch || 'bassSound' in patch || 'melodySound' in patch) && mixer) loadSounds();
+        if (('bassSound' in patch || 'melodySound' in patch) && mixer) loadSounds();
         if ('tempoPct' in patch || 'loop' in patch) actions.refresh();
         if ('rootless' in patch || 'region' in patch) player.playing && player.swap(timeline(), currentRange());
         if ('view' in patch) setParams({ view: patch.view });
@@ -393,7 +397,14 @@ export default {
       return inst ? { start: inst.start, end: inst.start + inst.length } : null;
     }
     // Song edits while playing: hot-swap the timeline, keep playing.
-    songs.subscribe(() => player.playing && player.swap(timeline(), currentRange()));
+    let lastComp = null;
+    songs.subscribe((st) => {
+      if (st.song.comp !== lastComp) {
+        lastComp = st.song.comp;
+        if (mixer) loadSounds();
+      }
+      if (player.playing) player.swap(timeline(), currentRange());
+    });
 
     const app = { songs, ui, now, player, actions, timeline };
 
@@ -552,7 +563,6 @@ function Transport({ app }) {
   const st = useStore(ui);
   const tempo = useStore(songs, (s) => s.song.tempo);
   const setMute = (part, v) => actions.setUi({ mutes: { ...st.mutes, [part]: !v } });
-  const compOptions = ['jazzGuitar', 'nylon', 'piano', 'epiano'].map((id) => ({ value: id, label: SOUNDS[id].label }));
   return html`<section class=${`transport-bar panel${st.recording ? ' recording' : ''}`}>
     <div class="transport-buttons" role="group" aria-label="Transport">
       <button class="tbtn" type="button" title="Previous section (Shift+←)" onClick=${() => actions.skip(-1)}>⏮</button>
@@ -599,7 +609,6 @@ function Transport({ app }) {
           ${label}
         </button>`,
       )}
-      <${Select} title="Chord sound" value=${st.comp} options=${compOptions} onChange=${(v) => actions.setUi({ comp: v })} />
       <${KeysButton} app=${app} />
       ${st.loading && html`<span class="loading" title="Loading instrument samples">loading sounds…</span>`}
     </div>
