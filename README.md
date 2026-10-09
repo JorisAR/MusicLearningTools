@@ -9,6 +9,7 @@ Small, interactive music practice tools. Plain HTML/CSS/JS (native ES modules): 
 | --- | --- |
 | **Song Sketchpad** | Sketch chords, melodies, bass and drums per section (any meter, swing), then practice along on guitar, piano (incl. falling notes) and sax. MIDI import/export. |
 | **CAGED Scale Explorer** | Any mode or scale across the neck, one CAGED shape at a time. Brightness ladder, "show what changes" compare, drone, playback. |
+| **Tuner & Metronome** | Microphone tuner (chromatic, guitar, sax written pitch) and a metronome for odd meters with a speed trainer. |
 | **Chord Explorer** | Type any chord symbol and get every sensible voicing, plus a library of movable shapes. Send a voicing straight to your song. |
 
 ## Run locally
@@ -49,13 +50,20 @@ js/lib/chordscale.js          Which scale fits a chord in a key (Dm9 in C → D 
 js/lib/piano.js               Voice-led & rootless piano voicings
 js/lib/fingering.js           Guitar fingering for melodies (hand-position model, optional lock)
 js/lib/sax.js                 Sax transposition (alto/tenor/soprano/bari) and written-pitch fingerings
+js/lib/patterns.js            3-notes-per-string patterns and pentatonic boxes
+js/lib/pitch.js               YIN pitch detection (tuner, audio import)
 js/lib/audio.js               Plucked-string synth, strum, drone, shared AudioContext
 js/song/model.js              Song document: meters, sections, arrangement, quick chord entry
 js/song/timeline.js           Song → bars, chords (with guitar/piano voicings, chord-scales), audio events
 js/song/generate/             Drum and bass generators (style presets for any meter)
 js/song/store.js              Tiny reactive store + useStore hook; song store with undo & last-song cache
 js/song/codec.js              Share links (deflate + base64url) and JSON files
-js/song/midi.js               Standard MIDI File export/import (chord detection, meter changes, sections)
+js/song/midi.js               Standard MIDI File export/import; buildSong() shared by all importers
+js/song/musicxml.js           MusicXML import (incl. compressed .mxl)
+js/song/audio-analysis.js     Tempo, beats, chords (and melody) from audio, in the browser
+js/song/omr.js                Experimental sheet-music reading from images / PDFs
+js/song/generate/comp.js      Comping rhythms for chord layers
+js/notation/                  score.js (song → engraving data) and render.js (VexFlow, loaded on demand)
 js/song/demos.js              Demo songs & the "new song" template
 js/engine/player.js           Look-ahead Web Audio scheduler (loop, tempo %, count-in)
 js/engine/instruments.js      Sampled instruments (FluidR3 via CDN, on demand), synth drums, click, mixer
@@ -113,13 +121,23 @@ Open it from **Songs** on the home page (new song, continue the last one, or a d
   - **Piano:** keys or **falling notes** (Synthesia-style; melody, chords and bass toggles); voice-led or rootless; keys you hold on ⌨ / MIDI light up.
   - **Sax:** alto, tenor, soprano or bari. Written note, concert note, fingering diagram, alternates and the next notes. Without a melody it shows the chord tones to arpeggiate.
 
-**Files & sharing:** only the last song is cached in this browser. **Song ▾** → copy a share link (whole song in the URL), save/open a `.song.json`, **export MIDI** (tracks: chords, bass, melody, drums + chord symbols and section markers), or **open a MIDI file**. Imported files keep their meter changes and sections; chord symbols are detected from the harmony when the file has none.
+**Files & sharing:** only the last song is cached in this browser. **Song ▾** → copy a share link (whole song in the URL), save/open a `.song.json`, **export MIDI**, or open a **MIDI** or **MusicXML** (`.musicxml`, `.xml`, `.mxl`) file.
+
+**Smart imports (all in the browser, nothing uploaded):**
+- **Song from audio / humming:** tempo, beat grid and chords from a recording (plus the melody for solo or hummed lines), or record an idea from the microphone. Rough-sketch quality: steady music with clear harmony works best.
+- **Read sheet music (experimental):** an image or PDF of clean, printed, single-line music → notes. Reads pitches (with your chosen clef & key signature) and simple rhythms (whole, half, quarter, eighth); the preview shows what was detected. Rests, dots, ties and accidentals in the music aren't read yet.
+
+**Comping:** a song-wide list of layers (instrument, voicing, rhythm, volume). Each section can switch layers off or give them another rhythm. Bars with no chord (`-` in quick entry) are N.C.: comping rests, the bass keeps going.
+
+**Sheet music:** turn on the *Sheet music* lens in Practice: lead sheet, lead + guitar TAB, piano grand staff, or a transposed sax part, following the playhead.
 
 Shortcuts: `Space` play/pause · `Esc` stop · `Shift+←/→` sections · `←/→` chords (Practice) · `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo.
 
 Sounds: chords, bass and melody use FluidR3 GM samples loaded on demand from `gleitz.github.io` (cached by the browser); a synth fills in until they arrive. Drums and click are synthesized.
 
 ## CAGED Scale Explorer
+
+Systems: **CAGED** shapes, **3 notes per string** (7 patterns), **pentatonic boxes** (5 boxes; other scale notes shown as passing tones), **one string**, and **arpeggios** (chord tones per CAGED shape).
 
 - **Scales:** the 7 modes, major/minor pentatonic, blues, harmonic and melodic minor, Lydian dominant, Phrygian dominant, altered, half-whole diminished and whole tone. Add more in `SCALES` (`js/lib/theory.js`) by writing their degrees, e.g. `['1','2','b3','4','5','6','b7']`.
 - **Brightness ladder:** Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian. Each step lowers exactly one note.

@@ -19,6 +19,7 @@ import { voicingNotes } from '../../song/generate/comp.js';
 import { Toggle, Select, Seg } from '../../ui/preact-controls.js';
 import { Sketch } from './sketch.js';
 import { AudioImportDialog } from './audio-import.js';
+import { OmrImportDialog } from './omr-import.js';
 import { Practice } from './practice.js';
 
 loadCss(new URL('./song.css', import.meta.url));
@@ -90,7 +91,7 @@ export default {
     });
     const now = createStore({ tick: 0, countIn: false, held: [] });
     ui.subscribe((s) => {
-      const { playing, toast, recording, midi, shareUrl, shareLong, loading, audioDialog, ...persist } = s;
+      const { playing, toast, recording, midi, shareUrl, shareLong, loading, audioDialog, omrDialog, ...persist } = s;
       try {
         localStorage.setItem(UI_KEY, JSON.stringify(persist));
       } catch {}
@@ -489,11 +490,21 @@ function App({ app }) {
   const view = useStore(app.ui, (s) => s.view);
   const toast = useStore(app.ui, (s) => s.toast);
   const audioDialog = useStore(app.ui, (s) => s.audioDialog);
+  const omrDialog = useStore(app.ui, (s) => s.omrDialog);
   return html`<div class="song-app">
     <${TopBar} app=${app} />
     <${Transport} app=${app} />
     ${view === 'sketch' ? html`<${Sketch} app=${app} />` : html`<${Practice} app=${app} />`}
     <${ShareDialog} app=${app} />
+    ${omrDialog &&
+    html`<${OmrImportDialog}
+      onClose=${() => app.ui.patch({ omrDialog: false })}
+      onLoad=${(song) => {
+        app.ui.patch({ omrDialog: false });
+        app.actions.load(song);
+        app.actions.toast(`Loaded “${song.title}”: check the melody in Sketch → Melody`);
+      }}
+    />`}
     ${audioDialog &&
     html`<${AudioImportDialog}
       onClose=${() => app.ui.patch({ audioDialog: false })}
@@ -538,6 +549,7 @@ function TopBar({ app }) {
           <button type="button" onClick=${() => actions.exportMidi()}>⤓ Export MIDI (.mid)</button>
           <button type="button" onClick=${() => fileInput.click()}>⤒ Open song, MIDI or MusicXML…</button>
           <button type="button" onClick=${() => ui.patch({ audioDialog: true })}>🎧 Song from audio / humming…</button>
+          <button type="button" onClick=${() => ui.patch({ omrDialog: true })}>📄 Read sheet music (image / PDF)…</button>
           <hr />
           <a class="menu-link" href="#/lesson/tuner" target="_blank" rel="noopener">🎤 Tuner &amp; metronome ↗</a>
           <hr />

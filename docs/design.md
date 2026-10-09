@@ -1,6 +1,6 @@
 # Design: Song-centered learning suite
 
-> Status: **Phases 1 & 2 built** (2026-10-08). Phases 3–4 below are still plans.
+> Status: **Phases 1–3 built**, plus parts of Phase 4 (2026-10-09). See docs/roadmap.md for the working list.
 
 ## Goal
 
@@ -103,7 +103,7 @@ js/
    - guitar melody fingering with position lock
    - piano falling notes, sax lens and transposition
    - MIDI import/export, editable drum grid and bass lane
-3. **Notation:** synced notation display, MusicXML import.
+3. ✅ **Notation:** synced notation display, MusicXML import.
 4. **Later / TODO:** photo/PDF OMR, audio (humming) → MIDI, wait-for-me mode with MIDI input, arranger keyboard mode, synth playground, minigames, cloud sync.
 
 ## Resolved details
@@ -129,3 +129,10 @@ js/
 - **Melody fingering** (`lib/fingering.js`) is a dynamic program over hand positions (frets p..p+3, ±1 stretch); a section's `gtrPos` locks it.
 - **Sax** fingerings are for written pitch (B♭3–F♯6) and shared by all saxes; only the transposition differs.
 - **MIDI**: exports chord symbols as text events and section names as markers, so our own files round-trip; foreign files get track classification, chord detection per meter group, splitting at meter changes / markers / 8 bars, and identical consecutive sections merged into repeats.
+
+## Round 3 notes (as built)
+
+- **Chord semantics:** a chord holds until the next chord, an N.C. marker, or a bar with no chord. Nothing carries across sections except the bass line's harmony. MIDI export writes the chord at every bar it's held over so imports stay faithful.
+- **Comping layers** live on the song (`song.comp`); sections override per layer (`section.comp[layerId] = { on, rhythm }`). Rhythms are generated per bar from the meter's groups (`generate/comp.js`).
+- **Smart imports are in-browser only** (decision 2026-10-09): MusicXML parsing (own tiny XML parser + .mxl unzip via DecompressionStream), audio analysis (spectral flux → comb-filter tempo → beat grid → chroma templates + Viterbi smoothing; YIN for melody), and OMR (staff projection → integral-image notehead detection → stems/flags/beams → pitch from position). All importers feed `buildSong()` in `song/midi.js`.
+- **OMR** is tuned against VexFlow-engraved test pages (`tests/fixtures/omr-engrave.js`, run in the browser) and synthetic images (`tests/omr.test.js`).
