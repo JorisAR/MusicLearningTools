@@ -47,6 +47,14 @@ export const LESSONS = [
     load: () => import('./lessons/chord-explorer/chord-explorer.js'),
   },
   {
+    id: 'tuner',
+    title: 'Tuner & Metronome',
+    summary: 'A microphone tuner for guitar, sax or anything chromatic, and a metronome for odd meters with a speed trainer.',
+    type: 'tool',
+    tags: ['tuner', 'metronome', 'practice', 'guitar', 'sax'],
+    load: () => import('./lessons/tuner/tuner.js'),
+  },
+  {
     id: 'fretboard-notes',
     title: 'Fretboard Note Finder',
     summary: 'A quick-fire game: find every C on the neck before the timer runs out.',

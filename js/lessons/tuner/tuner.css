@@ -1,0 +1,238 @@
+/* Tuner & Metronome */
+.tuner-page {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 980px) {
+  .tuner-page {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+.tuner,
+.metronome {
+  display: grid;
+  gap: 14px;
+}
+.tuner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.tuner-head h2 {
+  font-size: 20px;
+  margin-right: auto;
+}
+.tuner-display {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  transition: background 0.2s;
+}
+.tuner-display.in-tune {
+  background: color-mix(in srgb, #3e9b4f 22%, var(--surface-2));
+}
+.gauge {
+  width: min(100%, 340px);
+}
+.gauge-arc {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+.gauge-tick {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.gauge-tick.zero {
+  stroke: #3e9b4f;
+  stroke-width: 4;
+}
+.gauge-needle {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transform-origin: 150px 150px;
+  transition: transform 0.12s linear;
+}
+.in-tune .gauge-needle {
+  stroke: #3e9b4f;
+}
+.idle .gauge-needle {
+  opacity: 0.25;
+}
+.gauge-hub {
+  fill: var(--text);
+}
+.tuner-note {
+  display: grid;
+  justify-items: center;
+  margin-top: -18px;
+}
+.tn-name {
+  font-size: 64px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.tn-name small {
+  font-size: 22px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.tn-cents {
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.string-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.string-chip {
+  display: grid;
+  justify-items: center;
+  min-width: 50px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-weight: 800;
+  font-size: 18px;
+}
+.string-chip small {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.string-chip.active {
+  border-color: var(--accent);
+}
+.string-chip.ok {
+  border-color: #3e9b4f;
+  background: color-mix(in srgb, #3e9b4f 20%, var(--surface-2));
+}
+.tuner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.tuner-error {
+  color: #e5484d;
+  font-weight: 600;
+}
+.small {
+  font-size: 12px;
+}
+.metro-bpm {
+  font-size: 34px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.metro-bpm small {
+  font-size: 14px;
+  color: var(--muted);
+}
+.metro-beats {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.metro-dot {
+  aspect-ratio: 1;
+  max-width: 54px;
+  justify-self: center;
+  width: 100%;
+  border-radius: 50%;
+  background: var(--border);
+  transition: background 0.06s, transform 0.08s;
+}
+.metro-dot.group {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.metro-dot.on {
+  background: var(--text);
+  transform: scale(1.12);
+}
+.metro-dot.first.on {
+  background: var(--accent);
+}
+.metro-slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.metro-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 18px;
+}
+.trainer {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.stepper button {
+  width: 30px;
+  height: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 16px;
+}
+.stepper-value {
+  min-width: 34px;
+  padding: 0 4px;
+  text-align: center;
+  font-weight: 650;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.num {
+  width: 58px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.groups {
+  width: 84px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+}
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

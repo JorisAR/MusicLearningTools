@@ -1390,3 +1390,40 @@ canvas.falling {
   height: 30px;
   font-size: 13px;
 }
+
+.menu-link {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-decoration: none;
+}
+.menu-link:hover {
+  background: var(--surface-2);
+}
+
+/* --- sheet music --------------------------------------------------------- */
+.score-scroll {
+  max-height: 520px;
+  overflow: auto;
+  border-radius: 10px;
+  background: #fbfaf6;
+}
+.score-host {
+  min-width: 560px;
+}
+.score-svg {
+  display: block;
+}
+.score-svg .score-bar-hl {
+  fill: #e8590c;
+  opacity: 0.08;
+}
+.score-svg .vf-stavenote.score-playing path,
+.score-svg .vf-stavenote.score-playing .vf-notehead path {
+  fill: #e8590c !important;
+  stroke: #e8590c !important;
+}
+.score-svg .score-playing text {
+  fill: #e8590c !important;
+  font-weight: bold;
+}

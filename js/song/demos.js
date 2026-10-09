@@ -9,18 +9,40 @@ function section(name, meterArgs, text, drums, bass) {
   return createSection({ id: name.toLowerCase(), name, meter, bars, chords, drums: { gen: { style: drums } }, bass: { gen: { style: bass } } });
 }
 
+/** Add a melody written as eighth notes per bar (null = hold the previous note). */
+function withMelody(sec, bars) {
+  const melody = [];
+  bars.forEach((notes, b) =>
+    notes.forEach((p, i) => {
+      const at = b * 1920 + i * 240;
+      if (p == null) {
+        if (melody.length) melody[melody.length - 1].dur += 240;
+        return;
+      }
+      melody.push({ at, dur: 240, pitch: p, vel: 90 });
+    }),
+  );
+  return { ...sec, melody };
+}
+
 export const DEMOS = [
   {
     id: 'ii-v-i',
     title: 'ii–V–I swing',
-    blurb: 'The jazz workhorse in C, with a walking bass.',
+    blurb: 'The jazz workhorse in C, with a walking bass and a bebop line to learn.',
     make: () =>
       createSong({
         title: 'ii–V–I swing',
         tempo: 132,
         swing: 0.3,
         key: 'C',
-        sections: [section('A', [4, 4], 'Dm9 | G13 | Cmaj9 | A7b9', 'swing', 'walking')],
+        sections: [withMelody(section('A', [4, 4], 'Dm9 | G13 | Cmaj9 | A7b9', 'swing', 'walking'), [
+          // a little bebop-style line: chord tones on the beats, approach notes in between
+          [69, 72, 76, 74, 72, 69, 65, 64],
+          [65, 67, 69, 71, 74, 77, 76, 74],
+          [76, null, null, null, 74, null, 71, null],
+          [73, 70, 69, 67, 64, null, null, null],
+        ])],
       }),
   },
   {

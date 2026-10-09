@@ -10,6 +10,8 @@ import { midiAt } from '../../lib/guitar.js';
 import { SAXES, toWritten, noteLabel, fingering, WRITTEN_LOW, ALTERNATES } from '../../lib/sax.js';
 import { Seg, Toggle, Select } from '../../ui/preact-controls.js';
 import { SaxDiagram } from '../../ui/sax-diagram.js';
+import { buildScore } from '../../notation/score.js';
+import { loadVexFlow, renderScore } from '../../notation/render.js';
 import { secColor } from './sketch.js';
 
 /** Melody notes around a tick: the one sounding (or about to) and the next few. */
@@ -74,6 +76,7 @@ export function Practice({ app }) {
         <${Toggle} label="Guitar" value=${st.lenses.guitar} onChange=${(v) => set({ lenses: { ...st.lenses, guitar: v } })} />
         <${Toggle} label="Piano" value=${st.lenses.piano} onChange=${(v) => set({ lenses: { ...st.lenses, piano: v } })} />
         <${Toggle} label="Sax" value=${st.lenses.sax} onChange=${(v) => set({ lenses: { ...st.lenses, sax: v } })} />
+        <${Toggle} label="Sheet music" value=${st.lenses.notation} onChange=${(v) => set({ lenses: { ...st.lenses, notation: v } })} />
         <${Toggle} label="Scale overlay" value=${st.scaleOverlay} onChange=${(v) => set({ scaleOverlay: v })} title="Show the chord-scale around your hand" />
       </div>
       <div class="lens-options">
@@ -87,10 +90,11 @@ export function Practice({ app }) {
         />
       </div>
     </section>
+    ${st.lenses.notation && html`<${NotationLens} app=${app} st=${st} />`}
     ${st.lenses.guitar && html`<${GuitarLens} app=${app} cur=${cur} next=${next} mel=${mel} hasMelody=${hasMelody} st=${st} inst=${inst} />`}
     ${st.lenses.piano && html`<${PianoLens} app=${app} cur=${cur} next=${next} mel=${mel} st=${st} tl=${tl} />`}
     ${st.lenses.sax && html`<${SaxLens} app=${app} cur=${cur} mel=${mel} hasMelody=${hasMelody} st=${st} />`}
-    ${!st.lenses.guitar && !st.lenses.piano && !st.lenses.sax && html`<p class="muted">Turn on a lens above to see how to play along.</p>`}
+    ${!st.lenses.guitar && !st.lenses.piano && !st.lenses.sax && !st.lenses.notation && html`<p class="muted">Turn on a lens above to see how to play along.</p>`}
   </div>`;
 }
 
@@ -512,6 +516,85 @@ function SaxLens({ app, cur, mel, hasMelody, st }) {
           ${fingering(w) && html`<${SaxDiagram} keys=${fingering(w)} small=${true} />`}
         </div>`,
       )}
+    </div>
+  </section>`;
+}
+
+// --- sheet music -------------------------------------------------------------------
+
+const NOTATION_VIEWS = [
+  { value: 'lead', label: 'Lead sheet' },
+  { value: 'tab', label: 'Lead + TAB' },
+  { value: 'grand', label: 'Piano (grand staff)' },
+  { value: 'sax', label: 'Sax part' },
+];
+
+function NotationLens({ app, st }) {
+  const host = useRef(null);
+  const scroller = useRef(null);
+  const handle = useRef(null);
+  const status = useRef(null);
+  const song = useStore(app.songs, (s) => s.song);
+  const view = st.notationView || 'lead';
+
+  // (Re)draw when the song, view or width changes.
+  useEffect(() => {
+    let cancelled = false;
+    const draw = () =>
+      loadVexFlow()
+        .then((VF) => {
+          if (cancelled || !host.current) return;
+          const tl = app.timeline();
+          const score = buildScore(tl, app.songs.song, { view, sax: st.sax });
+          handle.current = renderScore(VF, host.current, score, { width: Math.max(560, host.current.clientWidth) });
+          handle.current.highlight(app.now.get().tick);
+          status.current.textContent = '';
+        })
+        .catch((err) => {
+          if (status.current) status.current.textContent = err.message;
+        });
+    status.current.textContent = window.Vex?.Flow ? '' : 'Loading notation…';
+    draw();
+    let w = host.current.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(host.current.clientWidth - w) > 40) {
+        w = host.current.clientWidth;
+        draw();
+      }
+    });
+    ro.observe(host.current);
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+    };
+  }, [song, view, st.sax, st.rootless, st.region]);
+
+  // Follow the playhead without re-rendering the component.
+  useEffect(
+    () =>
+      app.now.subscribe((s) => {
+        const box = handle.current?.highlight(s.tick);
+        const sc = scroller.current;
+        if (box && sc && app.player.playing) {
+          const top = box.y - 10;
+          if (top < sc.scrollTop || top + box.h > sc.scrollTop + sc.clientHeight) sc.scrollTo({ top, behavior: 'smooth' });
+        }
+      }),
+    [],
+  );
+
+  return html`<section class="panel lens notation-lens">
+    <div class="lens-head">
+      <h3>Sheet music</h3>
+      <span class="muted">${view === 'sax' ? `Written for ${SAXES[st.sax].short.toLowerCase()} sax` : 'Concert pitch'} · notes rounded to 16ths</span>
+      <div class="lens-head-ctl">
+        <${Seg} value=${view} options=${NOTATION_VIEWS} onChange=${(v) => app.actions.setUi({ notationView: v })} />
+        ${view === 'sax' && html`<${Select} title="Saxophone" value=${st.sax} options=${Object.entries(SAXES).map(([value, s]) => ({ value, label: s.label }))} onChange=${(v) => app.actions.setUi({ sax: v })} />`}
+      </div>
+    </div>
+    <p class="muted small" ref=${status}></p>
+    <div class="score-scroll" ref=${scroller}>
+      <div class="score-host" ref=${host}></div>
     </div>
   </section>`;
 }

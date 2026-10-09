@@ -32,7 +32,8 @@ const UI_DEFAULTS = {
   comp: 'jazzGuitar',
   bassSound: 'bass',
   melodySound: 'altoSax',
-  lenses: { guitar: true, piano: true, sax: false },
+  lenses: { guitar: true, piano: true, sax: false, notation: false },
+  notationView: 'lead', // lead | tab | grand | sax
   scaleOverlay: true,
   labels: 'intervals',
   rootless: false,
@@ -519,6 +520,8 @@ function TopBar({ app }) {
           <button type="button" onClick=${() => actions.exportFile()}>⤓ Save as song file (.json)</button>
           <button type="button" onClick=${() => actions.exportMidi()}>⤓ Export MIDI (.mid)</button>
           <button type="button" onClick=${() => fileInput.click()}>⤒ Open song or MIDI file…</button>
+          <hr />
+          <a class="menu-link" href="#/lesson/tuner" target="_blank" rel="noopener">🎤 Tuner &amp; metronome ↗</a>
           <hr />
           <button
             type="button"
