@@ -84,13 +84,15 @@ export function renderScore(VF, host, score, { width = 900 } = {}) {
         voice.addTickables(notes);
         if (!isTab) VF.Accidental.applyAccidentals([voice], key);
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(40, stave.getNoteEndX() - stave.getNoteStartX() - 10));
-        voice.draw(ctx, stave);
+        // Beams must exist before the notes are drawn, or the notes keep their flags.
+        let beams = [];
         if (!isTab) {
-          const beamable = notes.filter((n) => !n.isRest?.());
           try {
-            VF.Beam.generateBeams(beamable, { groups: [new VF.Fraction(bar.meter.den === 8 ? 3 : 2, 8)] }).forEach((b) => b.setContext(ctx).draw());
+            beams = VF.Beam.generateBeams(notes.filter((n) => !n.isRest?.()), { groups: [new VF.Fraction(bar.meter.den === 8 ? 3 : 2, 8)] });
           } catch {}
         }
+        voice.draw(ctx, stave);
+        beams.forEach((b) => b.setContext(ctx).draw());
         // Ties (within the bar, and from the previous bar).
         st.bars[bi].forEach((p, i) => {
           if (isTab) return;

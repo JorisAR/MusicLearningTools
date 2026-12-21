@@ -14,6 +14,12 @@ function parentMajorPc(key, keyScale) {
   return SCALES[keyScale]?.family === 'minor' ? mod12(pc + 3) : pc;
 }
 
+/** Name a degree of the parent major key the way the song's own key would. */
+function roleIn(key, keyScale, roman) {
+  const minor = mod12(pitchClass(key) - parentMajorPc(key, keyScale)) === 9;
+  return `${minor ? { I: 'III', ii: 'iv', iii: 'v', IV: 'VI', vi: 'i' }[roman] : roman} chord`;
+}
+
 /**
  * @returns {{ root: string, scale: string, name: string, why: string }}
  */
@@ -41,10 +47,10 @@ export function chordScale(chord, key = 'C', keyScale = 'major') {
     case 'minor':
       if (has('b6') || has('b13')) (scale = 'minor'), (why = '♭6 in the chord');
       else if (has('6') || has('13')) (scale = 'dorian'), (why = 'natural 6 in the chord');
-      else if (degree === 4 && !has('9') && !has('11')) (scale = 'phrygian'), (why = 'iii chord of the key');
-      else if (degree === 4) (scale = 'minor'), (why = 'iii chord with a natural 9');
-      else if (degree === 9) (scale = 'minor'), (why = 'vi chord of the key');
-      else (scale = 'dorian'), (why = degree === 2 ? 'ii chord of the key' : 'minor 7th');
+      else if (degree === 4 && !has('9') && !has('11')) (scale = 'phrygian'), (why = `${roleIn(key, keyScale, 'iii')} of the key`);
+      else if (degree === 4) (scale = 'minor'), (why = `${roleIn(key, keyScale, 'iii')} with a natural 9`);
+      else if (degree === 9) (scale = 'minor'), (why = `${roleIn(key, keyScale, 'vi')} of the key`);
+      else (scale = 'dorian'), (why = degree === 2 ? `${roleIn(key, keyScale, 'ii')} of the key` : 'minor 7th');
       break;
     case 'minor-major7':
       scale = 'melodicMinor';
@@ -65,8 +71,8 @@ export function chordScale(chord, key = 'C', keyScale = 'major') {
       break;
     default: // major, major7
       if (has('#11') || has('#4')) (scale = 'lydian'), (why = '♯11 in the chord');
-      else if (degree === 5) (scale = 'lydian'), (why = 'IV chord of the key');
-      else (scale = 'major'), (why = degree === 0 ? 'I chord of the key' : 'major chord');
+      else if (degree === 5) (scale = 'lydian'), (why = `${roleIn(key, keyScale, 'IV')} of the key`);
+      else (scale = 'major'), (why = degree === 0 ? `${roleIn(key, keyScale, 'I')} of the key` : 'major chord');
   }
   const name = `${pretty(chord.root)} ${modeName(scale)}`;
   return { root: chord.root, scale, name, why };

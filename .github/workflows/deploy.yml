@@ -1,48 +1,150 @@
-# Deploys the site to GitHub Pages on every push to main.
-# One-time setup: repo Settings → Pages → Build and deployment → Source: "GitHub Actions".
-name: Deploy to GitHub Pages
+# Publishes everything on every push to main (or by hand from the Actions tab):
+#   the original site  → GitHub Pages, at the root
+#   the new app        → GitHub Pages, under /studio/
+#   the Android app    → one release, tagged "android", whose APK is replaced in place
+#
+# The release and its tag are made once and then only edited, by the Actions bot. Nobody gets a
+# notification or a feed item for an update.
+#
+# One-time setup:
+#   repo Settings → Pages → Build and deployment → Source: "GitHub Actions"
+#   `npm run signing-key` in app/ (stores the key that signs the APK as repository secrets)
+name: Publish
 
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: publish
+  cancel-in-progress: false # never stop halfway through replacing the APK
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
       - run: npm test
+      - run: npm ci
+        working-directory: app
+      - run: npm test
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app/dist
+          retention-days: 3
 
-  deploy:
-    needs: test
+  # After the APK, so the app never announces a version that can't be downloaded yet.
+  pages:
+    needs: [build, android]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble site
-        # Publish only what the browser needs.
+      - name: Original site
         run: |
           mkdir _site
           cp -r index.html .nojekyll css js _site/
           rm -rf _site/js/lessons/_template
+      - name: New app
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: _site/studio
+      - name: Don't announce a version without an APK
+        if: needs.android.outputs.updated != 'true'
+        run: rm _site/studio/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to update the release
+    outputs:
+      updated: ${{ steps.release.outputs.updated }}
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEY != '' }}
+    steps:
+      - if: env.HAS_KEY != 'true'
+        run: echo "::warning::No signing key, so the APK was not updated. Run 'npm run signing-key' in app/ once."
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - if: env.HAS_KEY == 'true'
+        run: npm ci
+        working-directory: app
+      - if: env.HAS_KEY == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: app/dist
+      - if: env.HAS_KEY == 'true'
+        run: npx cap sync android
+        working-directory: app
+      - name: Build the APK
+        if: env.HAS_KEY == 'true'
+        working-directory: app/android
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SIGNING_KEY_FILE: ${{ runner.temp }}/studio.keystore
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          printf '%s' "$ANDROID_KEY" | base64 -d > "$SIGNING_KEY_FILE"
+          bash ./gradlew assembleRelease --console=plain
+          rm "$SIGNING_KEY_FILE"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/MusicStudio.apk"
+      - name: Replace it in the release
+        id: release
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Always the newest version. Install it over the one you have; your songs stay.
+
+          Build ${{ github.run_number }}, $(date -u +%F), from ${GITHUB_SHA::7}. It also runs in the browser: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/studio/
+          EOF
+          gh release view android > /dev/null 2>&1 || gh release create android --target "$GITHUB_SHA" --title "Music Studio for Android" --notes-file notes.md
+          gh release upload android "$RUNNER_TEMP/MusicStudio.apk" --clobber
+          gh release edit android --notes-file notes.md
+          echo "updated=true" >> "$GITHUB_OUTPUT"
