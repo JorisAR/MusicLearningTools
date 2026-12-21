@@ -1,9 +1,10 @@
 {
-  "name": "music-learning-tools",
+  "name": "musicjar-engine",
   "private": true,
   "type": "module",
+  "description": "Music theory, voicing, generator and MIDI code shared by the app (app/ imports it as @engine).",
   "scripts": {
-    "dev": "node scripts/serve.js 5173",
-    "test": "node --test tests/"
+    "test": "node tests/run.mjs",
+    "dev": "npm --prefix app run dev"
   }
 }

@@ -4,7 +4,7 @@ import { normalizeSong, type Song } from './model';
 let db: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
   return (db ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open('studio', 1);
+    const r = indexedDB.open('musicjar', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'id' });
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => { db = null; reject(r.error); };

@@ -37,8 +37,8 @@ const CREDITS = [
 ];
 declare const __BUILD__: number; // 0 when not published
 declare const __BUILT__: string;
-const REPO = 'https://github.com/JorisAR/MusicLearningTools';
-const APK = `${REPO}/releases/download/android/MusicStudio.apk`;
+const REPO = 'https://github.com/JorisAR/MusicJar';
+const APK = `${REPO}/releases/download/android/MusicJar.apk`;
 const TOOLS = { metronome: 'Metronome', tuner: 'Tuner', chords: 'Chords', scales: 'Scales' };
 type Tool = keyof typeof TOOLS;
 
@@ -79,7 +79,7 @@ function App() {
       {route.page === 'song' ? <SongPage key="song" id={route.id} view={route.view} onSettings={() => setSettings(true)} /> : (
         <>
           <header class="top">
-            <span class="brand"><img src="./icon.svg" alt="" />Music Studio</span>
+            <span class="brand"><img src="./icon.svg" alt="" />MusicJar</span>
             <nav class="nav tabbar" aria-label="Main">
               {([['songs', 'Songs', 'songs'], ['tools', 'Tools', 'tools'], ['train', 'Train', 'train']] as const).map(([p, name, icon]) => (
                 <a key={p} href={`#/${p}`} class={route.page === p || (p === 'songs' && route.page === 'backing') ? 'on' : ''} aria-current={route.page === p ? 'page' : undefined}><Icon name={icon} />{name}</a>
@@ -107,7 +107,7 @@ function App() {
 
 /** The Android app can't update itself, so it asks the site what the newest build is. */
 const newer = signal(false);
-if (isNative && __BUILD__) fetch('https://jorisar.github.io/MusicLearningTools/studio/version.json', { cache: 'no-store' }).then((r) => r.json()).then((v) => { newer.value = v.build > __BUILD__; }).catch(() => {}); // offline is fine
+if (isNative && __BUILD__) fetch('https://jorisar.github.io/MusicJar/version.json', { cache: 'no-store' }).then((r) => r.json()).then((v) => { newer.value = v.build > __BUILD__; }).catch(() => {}); // offline is fine
 
 let lastTool: Tool = 'metronome';
 function ToolBox({ inSong }: { inSong?: boolean }) {
@@ -182,7 +182,7 @@ function Settings({ onClose }: { onClose: () => void }) {
       </Field>
       {!isNative && <Field label="Android app" hint="Always the newest version. Installing it again updates it and keeps your songs."><a class="btn small" href={APK}>Download for Android</a></Field>}
       {__BUILD__ > 0 && <Field label="Version"><span>Build {__BUILD__}, {__BUILT__}{isNative && !newer.value ? '. This is the newest one we know of.' : ''}</span>{newer.value && <a class="btn small main" href={APK} target="_blank" rel="noreferrer">Download the new version</a>}</Field>}
-      <Field label="Your songs" hint="Puts every song in one file. Open it with Import on the Songs page, on this device or another."><button type="button" class="btn small" onClick={async () => { try { await flush(); await saveFile(`music-studio-backup-${new Date().toISOString().slice(0, 10)}.json`, await backup()); } catch { say('The backup could not be saved.'); } }}>Back up all songs</button></Field>
+      <Field label="Your songs" hint="Puts every song in one file. Open it with Import on the Songs page, on this device or another."><button type="button" class="btn small" onClick={async () => { try { await flush(); await saveFile(`musicjar-backup-${new Date().toISOString().slice(0, 10)}.json`, await backup()); } catch { say('The backup could not be saved.'); } }}>Back up all songs</button></Field>
       <Field label="Sounds">
         <div class="credits">{CREDITS.map(([what, who, url]) => <p class="hint" key={what}>{what}: <a href={url} target="_blank" rel="noreferrer">{who}</a></p>)}</div>
       </Field>

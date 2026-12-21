@@ -1,4 +1,4 @@
-// The song document (format v2). Time is in ticks: 480 per quarter note. See docs/studio.md.
+// The song document (format v2). Time is in ticks: 480 per quarter note. See docs/design.md.
 import { makeMeter, barTicks, uid } from '@engine/song/model.js';
 
 import { normalizeFx, type Fx } from './fx';

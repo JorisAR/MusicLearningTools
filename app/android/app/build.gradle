@@ -5,10 +5,10 @@ def signingKey = System.getenv('SIGNING_KEY_FILE')
 def build = (System.getenv('BUILD_NUMBER') ?: '1') as int
 
 android {
-    namespace "io.github.jorisar.musicstudio"
+    namespace "io.github.jorisar.musicjar"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "io.github.jorisar.musicstudio"
+        applicationId "io.github.jorisar.musicjar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode build
@@ -24,7 +24,7 @@ android {
         if (signingKey) release {
             storeFile file(signingKey)
             storePassword System.getenv('SIGNING_PASSWORD')
-            keyAlias 'studio'
+            keyAlias 'musicjar'
             keyPassword System.getenv('SIGNING_PASSWORD')
         }
     }

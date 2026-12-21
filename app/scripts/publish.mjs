@@ -17,4 +17,4 @@ try {
   run('npm run build', new URL('../', import.meta.url));
 } catch { stop('A check failed, see above.'); }
 run('git push origin HEAD:main');
-console.log('\nPushed. The pages and the APK update in about five minutes: https://github.com/JorisAR/MusicLearningTools/actions');
+console.log('\nPushed. The pages and the APK update in about five minutes: https://github.com/JorisAR/MusicJar/actions');

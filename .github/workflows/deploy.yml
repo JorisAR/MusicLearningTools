@@ -1,6 +1,5 @@
 # Publishes everything on every push to main (or by hand from the Actions tab):
-#   the original site  → GitHub Pages, at the root
-#   the new app        → GitHub Pages, under /studio/
+#   the web app        → GitHub Pages
 #   the Android app    → one release, tagged "android", whose APK is replaced in place
 #
 # The release and its tag are made once and then only edited, by the Actions bot. Nobody gets a
@@ -34,8 +33,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Original site's tests
-        run: node --test tests/*.test.js # Node 22 doesn't take a folder here
+      - name: Music theory tests
+        run: npm test
       - run: npm ci
         working-directory: app
       - run: npm test
@@ -63,20 +62,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Original site
-        run: |
-          mkdir _site
-          cp -r index.html .nojekyll css js _site/
-          rm -rf _site/js/lessons/_template
-      - name: New app
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: app
-          path: _site/studio
+          path: _site
       - name: Don't announce a version without an APK
         if: needs.android.outputs.updated != 'true'
-        run: rm _site/studio/version.json
+        run: rm _site/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -127,13 +119,13 @@ jobs:
         env:
           ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
           SIGNING_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          SIGNING_KEY_FILE: ${{ runner.temp }}/studio.keystore
+          SIGNING_KEY_FILE: ${{ runner.temp }}/musicjar.keystore
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           printf '%s' "$ANDROID_KEY" | base64 -d > "$SIGNING_KEY_FILE"
           bash ./gradlew assembleRelease --console=plain
           rm "$SIGNING_KEY_FILE"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/MusicStudio.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/MusicJar.apk"
       - name: Replace it in the release
         id: release
         if: env.HAS_KEY == 'true'
@@ -143,9 +135,11 @@ jobs:
           cat > notes.md <<EOF
           Always the newest version. Install it over the one you have; your songs stay.
 
-          Build ${{ github.run_number }}, $(date -u +%F), from ${GITHUB_SHA::7}. It also runs in the browser: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/studio/
+          Build ${{ github.run_number }}, $(date -u +%F), from ${GITHUB_SHA::7}. It also runs in the browser: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           EOF
-          gh release view android > /dev/null 2>&1 || gh release create android --target "$GITHUB_SHA" --title "Music Studio for Android" --notes-file notes.md
-          gh release upload android "$RUNNER_TEMP/MusicStudio.apk" --clobber
+          gh release view android > /dev/null 2>&1 || gh release create android --target "$GITHUB_SHA" --title "MusicJar for Android" --notes-file notes.md
+          gh release upload android "$RUNNER_TEMP/MusicJar.apk" --clobber
+          gh release delete-asset android MusicStudio.apk --yes 2>/dev/null || true # its name before MusicJar
+          gh release edit android --title "MusicJar for Android"
           gh release edit android --notes-file notes.md
           echo "updated=true" >> "$GITHUB_OUTPUT"

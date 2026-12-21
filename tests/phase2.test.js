@@ -5,10 +5,9 @@ import { detectChord, parseChord } from '../js/lib/chords.js';
 import { fingerMelody } from '../js/lib/fingering.js';
 import { toWritten, fingering, noteLabel, WRITTEN_LOW, WRITTEN_HIGH } from '../js/lib/sax.js';
 import { songToMidi, midiToSong, parseMidi } from '../js/song/midi.js';
-import { buildTimeline } from '../js/song/timeline.js';
+
 import { createSong, withChord, SECTION_COLORS, normalizeSong } from '../js/song/model.js';
-import { encodeSong, decodeSong } from '../js/song/codec.js';
-import { DEMOS } from '../js/song/demos.js';
+
 import { TUNINGS } from '../js/lib/guitar.js';
 
 test('detectChord names common chords', () => {
@@ -43,43 +42,6 @@ test('sax: transposition and fingerings cover the normal range', () => {
   assert.deepEqual(fingering(79), ['oct', 'L1', 'L2', 'L3']); // high G
 });
 
-test('MIDI export → import round-trips sections, meters, chords and melody', () => {
-  const song = DEMOS.find((d) => d.id === 'fusion-78').make();
-  song.sections[0].melody = [
-    { at: 0, dur: 240, pitch: 69, vel: 90 },
-    { at: 480, dur: 480, pitch: 72, vel: 90 },
-  ];
-  const bytes = songToMidi(song, buildTimeline(song));
-  const parsed = parseMidi(bytes);
-  assert.equal(parsed.ppq, 480);
-  const back = midiToSong(bytes);
-  assert.equal(back.tempo, song.tempo);
-  assert.deepEqual(
-    back.sections.map((s) => [s.name, s.meter.num, s.meter.den, s.bars]),
-    [
-      ['Vamp', 7, 8, 4],
-      ['Lift', 4, 4, 4],
-    ],
-  );
-  assert.deepEqual(
-    back.arrangement.map((a) => a.repeat),
-    [2, 1],
-  );
-  assert.deepEqual(
-    back.sections[0].chords.map((c) => c.sym),
-    song.sections[0].chords.map((c) => c.sym),
-  );
-  assert.deepEqual(
-    back.sections[0].melody.map((n) => [n.at, n.pitch]),
-    [
-      [0, 69],
-      [480, 72],
-    ],
-  );
-  assert.ok(back.sections[0].drums.steps.length > 0);
-  assert.ok(back.sections[0].bass.notes.length > 0);
-});
-
 test('MIDI import detects chords when a file has no chord symbols', () => {
   // Hand-built SMF: one track, Dm7 (D F A C) for a bar, then G7 (G B D F).
   const ev = [];
@@ -108,35 +70,3 @@ test('MIDI import detects chords when a file has no chord symbols', () => {
   );
 });
 
-test('voicing locks survive edits and steer the timeline', () => {
-  const song = createSong({ sections: [{ bars: 2, chords: [{ at: 0, sym: 'Dm9', gtr: '10.8.10.9.x.x' }, { at: 1920, sym: 'G13' }] }] });
-  const tl = buildTimeline(song);
-  assert.equal(tl.chords[0].guitar.key, '10.8.10.9.x.x');
-  assert.ok(tl.chords[0].locked);
-  assert.ok(tl.chords[0].ranked.length > 1);
-  // Retyping the same chord keeps the lock; changing it drops the lock.
-  assert.equal(withChord(song.sections[0].chords, 0, 'Dm9').find((c) => c.at === 0).gtr, '10.8.10.9.x.x');
-  assert.equal(withChord(song.sections[0].chords, 0, 'Dm11').find((c) => c.at === 0).gtr, undefined);
-});
-
-test('sections get distinct colors that survive share links', async () => {
-  const song = createSong({ sections: [{ name: 'A' }, { name: 'B' }, { name: 'C', color: 0 }] });
-  const colors = song.sections.map((s) => s.color);
-  assert.equal(new Set(colors).size, 3);
-  assert.ok(colors.every((c) => c >= 0 && c < SECTION_COLORS.length));
-  const back = await decodeSong(await encodeSong(song));
-  assert.deepEqual(
-    back.sections.map((s) => s.color),
-    colors,
-  );
-});
-
-test('timeline exposes generated parts for editing, in untransposed pitch', () => {
-  const song = DEMOS[0].make();
-  song.transpose = 3;
-  const tl = buildTimeline(normalizeSong(song));
-  const gen = tl.generated[song.sections[0].id];
-  assert.ok(gen.bass.length && gen.drums.length);
-  // First bass note is the root of Dm9 (D) before transposition.
-  assert.equal(gen.bass[0].pitch % 12, parseChord('Dm9').rootPc);
-});

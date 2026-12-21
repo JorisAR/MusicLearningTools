@@ -1,4 +1,4 @@
-package io.github.jorisar.musicstudio;
+package io.github.jorisar.musicjar;
 
 import com.getcapacitor.BridgeActivity;
 

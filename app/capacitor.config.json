@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.jorisar.musicstudio",
-  "appName": "Music Studio",
+  "appId": "io.github.jorisar.musicjar",
+  "appName": "MusicJar",
   "webDir": "dist",
   "backgroundColor": "#10191bff",
   "android": { "adjustMarginsForEdgeToEdge": "auto" }

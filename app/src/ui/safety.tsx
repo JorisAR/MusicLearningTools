@@ -3,7 +3,7 @@ import { Component, type ComponentChildren } from 'preact';
 import { flush, say } from '../state';
 
 declare const __BUILD__: number;
-const details = (e: unknown) => `Music Studio build ${__BUILD__ || 'dev'}, ${navigator.userAgent}\n${location.hash}\n${e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e)}`;
+const details = (e: unknown) => `MusicJar build ${__BUILD__ || 'dev'}, ${navigator.userAgent}\n${location.hash}\n${e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e)}`;
 
 export class Safety extends Component<{ children: ComponentChildren }, { error: unknown }> {
   state = { error: null as unknown };

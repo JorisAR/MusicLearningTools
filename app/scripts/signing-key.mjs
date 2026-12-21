@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const dir = process.env.STUDIO_KEY_DIR ?? join(homedir(), '.music-studio');
-const key = join(dir, 'studio.keystore');
+const dir = process.env.MUSICJAR_KEY_DIR ?? join(homedir(), '.musicjar');
+const key = join(dir, 'musicjar.keystore');
 const pass = join(dir, 'password.txt');
 if (existsSync(key)) console.log(`Using the key you already have in ${dir}`);
 else {
@@ -17,7 +17,7 @@ else {
   // keytool comes with Java but often isn't on the PATH.
   const home = /java\.home = (.+)/.exec(spawnSync('java', ['-XshowSettings:properties', '-version'], { encoding: 'utf8' }).stderr)?.[1].trim();
   const keytool = home ? join(home, 'bin', 'keytool') : 'keytool';
-  execFileSync(keytool, ['-genkeypair', '-keystore', key, '-storetype', 'PKCS12', '-alias', 'studio', '-keyalg', 'RSA', '-keysize', '3072', '-validity', '12000', '-dname', 'CN=Music Studio', '-storepass:env', 'STUDIO_PASS', '-keypass:env', 'STUDIO_PASS'], { env: { ...process.env, STUDIO_PASS: password }, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(keytool, ['-genkeypair', '-keystore', key, '-storetype', 'PKCS12', '-alias', 'musicjar', '-keyalg', 'RSA', '-keysize', '3072', '-validity', '12000', '-dname', 'CN=MusicJar', '-storepass:env', 'STUDIO_PASS', '-keypass:env', 'STUDIO_PASS'], { env: { ...process.env, STUDIO_PASS: password }, stdio: ['ignore', 'ignore', 'inherit'] });
   writeFileSync(pass, password, { mode: 0o600 });
   console.log(`Made a key in ${dir}`);
 }

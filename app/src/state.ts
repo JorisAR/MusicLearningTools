@@ -16,12 +16,12 @@ export const STEPS: Record<Step, string> = { beat: 'Beat', bar: 'Bar', section: 
 export function pref<T>(key: string, initial: T) {
   let v = initial;
   try {
-    const raw = localStorage.getItem(`studio.${key}`);
+    const raw = localStorage.getItem(`musicjar.${key}`);
     if (raw != null) v = JSON.parse(raw);
   } catch { /* unreadable: use the default */ }
   const s = signal<T>(v);
   s.subscribe((x) => {
-    try { localStorage.setItem(`studio.${key}`, JSON.stringify(x)); } catch { /* storage is off */ }
+    try { localStorage.setItem(`musicjar.${key}`, JSON.stringify(x)); } catch { /* storage is off */ }
   });
   return s;
 }
