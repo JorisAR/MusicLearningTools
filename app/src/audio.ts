@@ -3,49 +3,49 @@ import { getAudio } from '@engine/lib/audio.js';
 import { samples, playNote, playVoice } from './sampler';
 import { makeAmp, type AmpId } from './amp';
 import { makeEffect, reverbsInto, type Unit } from './effects';
-import type { Fx } from './fx';
+import { familyOf, type Fx } from './fx';
 
-/** set: folder in public/sounds. pan: -1 left to 1 right. room: how much reverb. amp: for guitars. */
+/** set: folder in public/sounds. gain: brings each to the same loudness (K-weighted, about -16 LUFS at full volume on a typical part), measured 2026-12-22; measure again when you change a sound. pan: -1 left to 1 right. room: how much reverb. amp: for guitars. */
 interface Sound { label: string; set: string; gain: number; release: number; pan: number; room: number; amp?: AmpId }
 const S = (label: string, set: string, gain: number, release: number, pan: number, room: number, amp?: AmpId): Sound => ({ label, set, gain, release, pan, room, amp });
 const SOUNDS: Record<string, Sound> = {
-  piano: S('Piano', 'grand', 1.2, 0.35, -0.15, 0.16),
-  epiano: S('Electric piano', 'rhodes', 0.85, 0.25, -0.2, 0.14),
-  epiano2: S('FM e-piano', 'epiano2', 0.8, 0.3, -0.2, 0.16),
-  wurli: S('Wurlitzer', 'wurli', 0.95, 0.2, -0.2, 0.14),
-  clav: S('Clavinet', 'clav', 0.8, 0.06, -0.25, 0.08),
-  organ: S('Organ', 'organ', 1.05, 0.08, -0.25, 0.14),
-  vibes: S('Vibraphone', 'vibes', 0.8, 0.6, 0.2, 0.22),
+  piano: S('Piano', 'grand', 0.98, 0.35, -0.15, 0.16),
+  epiano: S('Electric piano', 'rhodes', 0.91, 0.25, -0.2, 0.14),
+  epiano2: S('FM e-piano', 'epiano2', 0.91, 0.3, -0.2, 0.16),
+  wurli: S('Wurlitzer', 'wurli', 0.92, 0.2, -0.2, 0.14),
+  clav: S('Clavinet', 'clav', 1.16, 0.06, -0.25, 0.08),
+  organ: S('Organ', 'organ', 0.78, 0.08, -0.25, 0.14),
+  vibes: S('Vibraphone', 'vibes', 1.1, 0.6, 0.2, 0.22),
   marimba: S('Marimba', 'marimba', 0.95, 0.4, 0.2, 0.2),
-  accordion: S('Accordion', 'accordion', 0.6, 0.12, -0.2, 0.18),
-  nylon: S('Nylon guitar', 'nylon', 1.1, 0.3, 0.2, 0.18),
-  steel: S('Steel guitar', 'steel', 0.9, 0.3, 0.25, 0.16),
-  jazzGuitar: S('Jazz guitar', 'archtop', 1, 0.22, 0.22, 0.14, 'jazz'),
-  cleanGuitar: S('Clean guitar', 'archtop', 1, 0.16, 0.3, 0.16, 'clean'),
-  muteGuitar: S('Muted guitar', 'mutes', 1.1, 0.06, -0.3, 0.1, 'clean'),
-  crunchGuitar: S('Crunch guitar', 'solidbody', 1, 0.14, -0.3, 0.14, 'crunch'),
-  driveGuitar: S('Overdriven guitar', 'solidbody', 1, 0.12, 0.35, 0.12, 'drive'),
-  banjo: S('Banjo', 'banjo', 0.8, 0.2, 0.25, 0.14),
-  bass: S('Upright bass', 'dbass', 1.25, 0.12, 0.04, 0.06),
-  fingerBass: S('Electric bass', 'ebass', 1.3, 0.1, 0, 0.02),
-  slapBass: S('Slap bass', 'slapBass', 1.3, 0.12, 0, 0.02),
-  synthBass: S('Synth bass', 'synthBass', 1.3, 0.1, 0, 0.02),
-  altoSax: S('Alto sax', 'alto', 0.8, 0.14, 0, 0.24),
-  tenorSax: S('Tenor sax', 'tenorSax', 0.8, 0.12, 0, 0.24),
-  trumpet: S('Trumpet', 'trumpet', 0.9, 0.12, 0.05, 0.24),
-  brass: S('Brass section', 'brass', 0.7, 0.12, 0.1, 0.22),
-  harmonica: S('Harmonica', 'harmonica', 0.9, 0.12, 0.05, 0.2),
-  flute: S('Flute', 'flute', 0.75, 0.15, 0.05, 0.26),
-  clarinet: S('Clarinet', 'clarinet', 0.75, 0.12, -0.05, 0.24),
-  violin: S('Violin', 'violin', 0.7, 0.2, -0.1, 0.28),
-  cello: S('Cello', 'cello', 0.85, 0.25, 0.1, 0.26),
-  strings: S('Strings', 'strings', 0.75, 0.5, -0.1, 0.3),
-  pad: S('Warm pad', 'pad', 0.45, 0.9, 0.1, 0.3),
-  choir: S('Choir', 'choir', 0.6, 0.5, 0, 0.34),
-  synthLead: S('Synth lead', 'synthLead', 0.85, 0.1, 0, 0.2),
-  drums: S('Drum kit', 'kit', 1, 0, 0, 0.1),
-  drumsLofi: S('Tape kit', 'kitLofi', 1.2, 0, 0, 0.06),
-  drumsElectro: S('Electronic kit', 'kitElectro', 0.66, 0, 0, 0.05),
+  accordion: S('Accordion', 'accordion', 0.82, 0.12, -0.2, 0.18),
+  nylon: S('Nylon guitar', 'nylon', 0.72, 0.3, 0.2, 0.18),
+  steel: S('Steel guitar', 'steel', 0.71, 0.3, 0.25, 0.16),
+  jazzGuitar: S('Jazz guitar', 'archtop', 0.88, 0.22, 0.22, 0.14, 'jazz'),
+  cleanGuitar: S('Clean guitar', 'archtop', 0.8, 0.16, 0.3, 0.16, 'clean'),
+  muteGuitar: S('Muted guitar', 'mutes', 1.04, 0.06, -0.3, 0.1, 'clean'),
+  crunchGuitar: S('Crunch guitar', 'solidbody', 0.54, 0.22, -0.3, 0.14, 'crunch'),
+  driveGuitar: S('Overdriven guitar', 'solidbody', 0.58, 0.22, 0.35, 0.12, 'drive'),
+  banjo: S('Banjo', 'banjo', 0.81, 0.2, 0.25, 0.14),
+  bass: S('Upright bass', 'dbass', 1.57, 0.12, 0.04, 0.06),
+  fingerBass: S('Electric bass', 'ebass', 1.35, 0.1, 0, 0.02),
+  slapBass: S('Slap bass', 'slapBass', 1.41, 0.12, 0, 0.02),
+  synthBass: S('Synth bass', 'synthBass', 1.44, 0.1, 0, 0.02),
+  altoSax: S('Alto sax', 'alto', 1.16, 0.14, 0, 0.24),
+  tenorSax: S('Tenor sax', 'tenorSax', 1.08, 0.12, 0, 0.24),
+  trumpet: S('Trumpet', 'trumpet', 1.05, 0.12, 0.05, 0.24),
+  brass: S('Brass section', 'brass', 0.58, 0.12, 0.1, 0.22),
+  harmonica: S('Harmonica', 'harmonica', 1.19, 0.12, 0.05, 0.2),
+  flute: S('Flute', 'flute', 1.16, 0.15, 0.05, 0.26),
+  clarinet: S('Clarinet', 'clarinet', 1.0, 0.12, -0.05, 0.24),
+  violin: S('Violin', 'violin', 1.0, 0.2, -0.1, 0.28),
+  cello: S('Cello', 'cello', 0.79, 0.25, 0.1, 0.26),
+  strings: S('Strings', 'strings', 0.6, 0.5, -0.1, 0.3),
+  pad: S('Warm pad', 'pad', 0.47, 0.9, 0.1, 0.3),
+  choir: S('Choir', 'choir', 0.48, 0.5, 0, 0.34),
+  synthLead: S('Synth lead', 'synthLead', 1.15, 0.1, 0, 0.2),
+  drums: S('Drum kit', 'kit', 0.78, 0, 0, 0.1),
+  drumsLofi: S('Tape kit', 'kitLofi', 1.32, 0, 0, 0.06),
+  drumsElectro: S('Electronic kit', 'kitElectro', 0.55, 0, 0, 0.05),
 };
 
 export const KITS = ['drums', 'drumsLofi', 'drumsElectro'];
@@ -59,6 +59,8 @@ export const INSTRUMENTS: { group: string; ids: string[] }[] = [
 const of = (id: string): Sound => SOUNDS[id] ?? SOUNDS.piano;
 export const instrumentLabel = (id: string): string => of(id).label;
 export const isBass = (id: string) => /bass/i.test(id);
+/** Whether the song has a bass part, so the other instruments leave it the low end. Muted counts: then you're playing it. */
+export const hasBass = (tracks: { instrument: string }[]) => tracks.some((t) => isBass(t.instrument));
 
 /** Closest sound for a General MIDI program number. */
 export function fromProgram(p: number): string {
@@ -82,8 +84,9 @@ let offline: BaseAudioContext | null = null;
 export const audioCtx = (): AudioContext => (offline ?? getAudio().ctx) as AudioContext;
 /** Build a graph in another context: everything made inside fn goes there. */
 export function inContext<T>(ctx: BaseAudioContext, fn: () => T): T {
+  const before = offline; // they nest: the reverbs build theirs inside a render
   offline = ctx;
-  try { return fn(); } finally { offline = null; }
+  try { return fn(); } finally { offline = before; }
 }
 const outs = new WeakMap<BaseAudioContext, GainNode>();
 const rooms = new WeakMap<BaseAudioContext, ConvolverNode>();
@@ -128,10 +131,14 @@ function room(): AudioNode {
 
 reverbsInto((ctx) => inContext(ctx, output));
 
+/** Below this a part is mud under the bass, when there is one (Hz). Bass and drums keep everything. */
+const LOW_CUT: Record<string, number> = { heavy: 110, clean: 100, keys: 90, organ: 90, synth: 100, other: 100, bass: 10, drums: 10 };
+
 /** A mixer channel: effects, an amplifier for guitars, volume, place in the stereo picture, and a send to the room. */
 export class Channel {
   readonly input: GainNode;
   private fader: GainNode;
+  private low: BiquadFilterNode; // keeps the bottom end for the bass and kick when the song has a bass
   private pan: StereoPannerNode;
   private send: GainNode;
   private amp: ReturnType<typeof makeAmp> | null = null;
@@ -143,6 +150,11 @@ export class Channel {
     this.input = ctx.createGain();
     this.fader = ctx.createGain();
     this.fader.gain.value = 0;
+    this.low = ctx.createBiquadFilter();
+    this.low.type = 'highpass';
+    this.low.frequency.value = 10;
+    this.low.Q.value = 0.6;
+    this.low.connect(this.fader);
     this.pan = ctx.createStereoPanner();
     this.send = ctx.createGain();
     this.fader.connect(this.pan).connect(output());
@@ -151,10 +163,11 @@ export class Channel {
   /** Fade out and let go. */
   close() {
     this.fader.gain.setTargetAtTime(0, audioCtx().currentTime, 0.03);
-    setTimeout(() => { for (const n of [this.input, this.fader, this.pan, this.send]) n.disconnect(); this.amp?.close(); [...this.units, ...this.sends].forEach((u) => u.close()); }, 400);
+    setTimeout(() => { for (const n of [this.input, this.low, this.fader, this.pan, this.send]) n.disconnect(); this.amp?.close(); [...this.units, ...this.sends].forEach((u) => u.close()); }, 400);
   }
   /** `pan` true: play from the other side, when two tracks share an instrument. */
-  set(instrument: string, volume: number, pan: number | boolean = false, effects: Fx[] = [], bpm = 100) {
+  /** band: the song has a bass, so the others leave it the low end. */
+  set(instrument: string, volume: number, pan: number | boolean = false, effects: Fx[] = [], bpm = 100, band = false) {
     const ctx = audioCtx();
     const now = ctx.currentTime;
     const s = of(instrument);
@@ -179,13 +192,14 @@ export class Channel {
       if (this.amp) parts.splice(on.filter(pedal).length, 0, this.amp);
       let from: AudioNode = this.input;
       for (const x of parts) { from.connect(x.input); from = x.output; }
-      from.connect(this.fader);
+      from.connect(this.low);
     }
     chain.forEach((f, i) => this.units[i].set(f.p, bpm));
     reverbs.forEach((f, i) => this.sends[i].set(f.p, bpm));
     this.fader.gain.setTargetAtTime(isKit(instrument) ? volume * s.gain : volume, now, 0.015);
     this.pan.pan.setTargetAtTime(typeof pan === 'number' ? pan : pan ? -s.pan : s.pan, now, 0.015);
     this.send.gain.setTargetAtTime(s.room, now, 0.015);
+    this.low.frequency.setTargetAtTime(band ? LOW_CUT[familyOf(instrument)] ?? 90 : 10, now, 0.015);
   }
 }
 

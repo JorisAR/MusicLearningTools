@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { FX, FX_TYPES, RIGS, familyOf, newFx, normalizeFx, randomFx, rigFx, rigOf } from '../src/fx';
 import { GENRES, SOUND } from '../src/genres';
 import { INSTRUMENTS, KITS } from '../src/audio';
+import { compile } from '../src/compile';
 import { delaySeconds } from '../src/effects';
 import { makeBacking, rollPlan } from '../src/bands';
 import { normalizeSong } from '../src/model';
@@ -45,5 +46,25 @@ describe('effects', () => {
     }
     expect(pairs).toBeGreaterThan(5);
     expect(FX_TYPES.every((t) => FX[t].label)).toBe(true);
+  });
+});
+
+describe('mix', () => {
+  it('sets parts by role: chords up, distorted guitars as they are, never past full', async () => {
+    const { level } = await import('../src/bands');
+    expect(level({ instrument: 'piano', volume: 0.5 })).toBeGreaterThan(0.5);
+    expect(level({ instrument: 'driveGuitar', volume: 0.5 })).toBe(0.5);
+    expect(level({ instrument: 'organ', volume: 0.9 })).toBe(1);
+  });
+
+  it('distorted guitars play full chords low on the neck, and hold their notes in rock rhythms', () => {
+    const s = makeBacking({ ...rollPlan({ genre: 'rock', feel: 'classic' }), parts: [{ instrument: 'crunchGuitar', rhythm: 'eighths', voicing: 'guitar', volume: 0.5, seed: 1 }] });
+    const c = compile(normalizeSong(s));
+    const i = s.tracks.findIndex((t) => t.instrument === 'crunchGuitar');
+    const ns = c.byTrack[i];
+    const first = ns.filter((n) => n.tick - ns[0].tick < 40); // strummed: each string a little later
+    expect(first.length).toBeGreaterThanOrEqual(4);
+    expect(Math.min(...first.map((n) => n.pitch))).toBeLessThanOrEqual(52);
+    expect(Math.min(...ns.map((n) => n.dur))).toBeGreaterThan(200); // eighths ring for their whole length
   });
 });

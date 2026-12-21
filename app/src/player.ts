@@ -1,5 +1,5 @@
 // Plays a compiled song on the Web Audio clock. Positions are seconds at speed 1.
-import { audioCtx, output, sound, steadyTimer, loadInstrument, isLoaded, Channel } from './audio';
+import { audioCtx, output, sound, steadyTimer, loadInstrument, isLoaded, Channel, hasBass } from './audio';
 import { barHits, playTick, type Layer } from './metro';
 import type { Compiled, PlayNote } from './compile';
 
@@ -71,13 +71,14 @@ export class Player {
       ch.close();
     }
     const solo = tracks.some((t) => t.solo);
+    const band = hasBass(tracks);
     const heard = new Map<string, number>();
     for (const t of tracks) {
       const nth = heard.get(t.instrument) ?? 0;
       heard.set(t.instrument, nth + 1);
       let g = this.gains.get(t.id);
       if (!g) this.gains.set(t.id, (g = new Channel()));
-      g.set(t.instrument, t.mute || (solo && !t.solo) ? 0 : t.volume, t.pan ?? nth % 2 === 1, t.fx, this.bpm);
+      g.set(t.instrument, t.mute || (solo && !t.solo) ? 0 : t.volume, t.pan ?? nth % 2 === 1, t.fx, this.bpm, band);
     }
   }
 

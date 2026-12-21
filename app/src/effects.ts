@@ -30,9 +30,9 @@ const hard: Shape = (x) => { const y = 4 * x; return y / (1 + Math.abs(y) ** 3) 
 interface Dirt { tight: number; push: number; from: number; to: number; shape: string; second?: number; scoop?: number; level: number }
 const DIRT: Record<string, Dirt> = {
   overdrive: { tight: 200, push: 5, from: 2, to: 26, shape: 'soft', level: 0.24 },
-  distortion: { tight: 130, push: 2, from: 6, to: 70, shape: 'hard', level: 0.25 },
-  fuzz: { tight: 70, push: 0, from: 12, to: 150, shape: 'fuzz', level: 0.22 },
-  metal: { tight: 260, push: 6, from: 10, to: 90, shape: 'soft', second: 5, scoop: -4, level: 0.22 },
+  distortion: { tight: 130, push: 2, from: 6, to: 70, shape: 'hard', level: 0.25 * dB(-1.5) },
+  fuzz: { tight: 70, push: 0, from: 12, to: 150, shape: 'fuzz', level: 0.22 * dB(-1) },
+  metal: { tight: 260, push: 6, from: 10, to: 90, shape: 'soft', second: 5, scoop: -4, level: 0.22 * dB(-2) },
 };
 const SHAPES: Record<string, Shape> = { soft: lopsided(2, 0.18), hard, fuzz: lopsided(5, 0.5) };
 
@@ -86,7 +86,9 @@ export function makeEffect(ctx: BaseAudioContext, fx: Fx, place: Place): Unit {
       set = (p) => {
         to(pre.gain, d.from * (d.to / d.from) ** amt(p, 'gain'));
         to(tone.frequency, 1100 * 8 ** amt(p, 'tone'));
-        to(out.gain, d.level * (place.amp ? 1 : place.bass ? 0.36 : 0.85) * dB((amt(p, 'level') - 0.5) * 24));
+        // more gain sounds louder: take that back, so a pedal doesn't change the mix (measured 2026-12-22, K-weighted)
+        const even = place.drums ? -3 : place.bass ? 0 : place.amp ? -(1 + 4 * amt(p, 'gain')) : 0.5 - 4 * amt(p, 'gain');
+        to(out.gain, d.level * (place.amp ? 1 : place.bass ? 0.36 : 0.85) * dB(even + (amt(p, 'level') - 0.5) * 24));
       };
       break;
     }
@@ -105,20 +107,21 @@ export function makeEffect(ctx: BaseAudioContext, fx: Fx, place: Place): Unit {
       c.knee.value = 12;
       const out = gain();
       line(input, c, out, output);
-      set = (p) => { const a = amt(p, 'amount'); to(c.threshold, -10 - 28 * a); to(c.ratio, 2 + 6 * a); to(out.gain, dB(-7.5 * a)); }; // it already makes up some gain itself
+      set = (p) => { const a = amt(p, 'amount'); to(c.threshold, -10 - 28 * a); to(c.ratio, 2 + 6 * a); to(out.gain, dB(3.25 * a - (place.drums ? 1.8 : 7.8))); }; // it makes up some gain itself; this evens out the rest (measured)
       break;
     }
     case 'wah': {
       const f = filter('bandpass', place.bass ? 180 : 420, 2);
       const dry = gain(place.bass ? 0.75 : 0.2);
       const wet = gain();
+      const after = gain(place.amp || place.bass ? 1 : dB(12.5)); // without an amp after it, it loses a lot of level
       const rect = shaper('abs', Math.abs, false);
       const env = filter('lowpass', 9);
       const sens = gain();
       const cap = shaper('cap', (x) => Math.max(0, Math.tanh(2.2 * x)), false);
       const cents = gain(3300);
-      line(input, f, wet, output);
-      line(input, dry, output);
+      line(input, f, wet, after, output);
+      line(input, dry, after);
       line(input, rect, env, sens, cap, cents);
       cents.connect(f.detune);
       set = (p) => { to(sens.gain, 1.5 * 12 ** amt(p, 'sens')); to(f.Q, 1 + 5 * amt(p, 'peak')); to(wet.gain, 1.7 + 0.8 * amt(p, 'peak')); };
@@ -134,17 +137,19 @@ export function makeEffect(ctx: BaseAudioContext, fx: Fx, place: Place): Unit {
     }
     case 'chorus': {
       const dry = gain();
-      line(input, dry, output);
+      const sum = gain();
+      line(input, dry, sum, output);
       const voices = ([[0.013, -0.8, 1], [0.019, 0.8, 1.13]] as const).map(([d, side, rate]) => {
         const line1 = delay(0.05, d);
         const wet = gain();
-        line(input, line1, filter('highpass', 150), wet, pan(side), output);
+        line(input, line1, filter('highpass', 150), wet, pan(side), sum);
         return { wet, rate, mod: lfo(line1.delayTime) };
       });
       set = (p) => {
         const hz = hertz(amt(p, 'rate'));
         const mix = amt(p, 'mix');
         to(dry.gain, 1 - 0.3 * mix);
+        to(sum.gain, dB(-5 * mix)); // the voices add up
         for (const v of voices) { to(v.wet.gain, 0.9 * mix); to(v.mod.rate, hz * v.rate); to(v.mod.depth, Math.min(0.006, (0.012 * amt(p, 'depth')) / (1 + hz))); }
       };
       break;
@@ -153,7 +158,7 @@ export function makeEffect(ctx: BaseAudioContext, fx: Fx, place: Place): Unit {
       const g = gain();
       const m = lfo(g.gain);
       line(input, g, output);
-      set = (p) => { const d = amt(p, 'depth'); to(g.gain, 1 - d * 0.4); to(m.depth, d * 0.55); to(m.rate, hertz(amt(p, 'rate'))); };
+      set = (p) => { const d = amt(p, 'depth'); to(g.gain, 1 - d * 0.1); to(m.depth, d * 0.55); to(m.rate, hertz(amt(p, 'rate'))); };
       break;
     }
     case 'wide': {

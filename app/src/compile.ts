@@ -261,9 +261,11 @@ export function compile(song: Song): Compiled {
   }
 
   /** Attach voicings to chord spans, voice-led from one to the next. */
-  function voiced(spans: ChordSpan[], voicing: Voicing): (ChordSpan & { v: any })[] {
+  /** full: a distorted guitar, which sounds thin on small shapes up the neck, so it plays full chords low down. */
+  function voiced(spans: ChordSpan[], voicing: Voicing, full = false): (ChordSpan & { v: any })[] {
     if (voicing === 'guitar') {
-      const cands = spans.map((s) => guitarOptions(s.sym));
+      const big = (v: any) => v.notes.length >= 4 && v.notes[0].midi <= 52;
+      const cands = spans.map((s) => { const all = guitarOptions(s.sym); const some = full ? all.filter(big) : all; return some.length ? some : all; });
       const path = cands.length && cands.every((c) => c.length) ? planProgression(cands, {}).path : cands.map((c) => c[0]);
       return spans.map((s, i) => ({ ...s, v: { guitar: path[i], piano: pianoVoicing(s.chord, null) } }));
     }
@@ -276,8 +278,8 @@ export function compile(song: Song): Compiled {
     return spans.map((s) => ({ ...s, v: { piano: (prev = pianoVoicing(s.chord, prev)) } }));
   }
 
-  function playChords(spans: ChordSpan[], hits: Hit[], voicing: Voicing, clip: Clip, octave: number, out: Raw[]) {
-    const vs = voiced(spans, voicing);
+  function playChords(spans: ChordSpan[], hits: Hit[], voicing: Voicing, clip: Clip, octave: number, out: Raw[], full = false) {
+    const vs = voiced(spans, voicing, full);
     let k = 0;
     for (const h of hits) {
       while (k < vs.length - 1 && vs[k].end <= h.tick) k++;
@@ -326,7 +328,7 @@ export function compile(song: Song): Compiled {
     return out;
   }
 
-  function follow(p: Extract<Pattern, { type: 'follow' }>, clip: Clip, out: Raw[]) {
+  function follow(p: Extract<Pattern, { type: 'follow' }>, clip: Clip, out: Raw[], full: boolean) {
     const src = source(p.harmony);
     if (!src) return void broken.add(p.id);
     const stop = clip.at + clip.dur;
@@ -367,7 +369,7 @@ export function compile(song: Song): Compiled {
     }
     if (hits && p.role === 'arp') hits.forEach((h, i) => (h.arp = i));
     const style = p.role === 'arp' && !p.style.startsWith('arp') ? 'arpUp' : p.style;
-    playChords(spans, hits ?? compHits(clip, style, spans, p.seed), p.voicing, clip, p.octave, out);
+    playChords(spans, hits ?? compHits(clip, style, spans, p.seed), p.voicing, clip, p.octave, out, full);
   }
 
   function notesOf(track: Track): Raw[] {
@@ -376,6 +378,7 @@ export function compile(song: Song): Compiled {
     if (busy.has(key)) return flag(track), [];
     busy.add(key);
     const out: Raw[] = [];
+    const full = /crunch|drive/.test(track.instrument);
     for (const clip of track.clips) {
       const p = song.patterns[clip.pattern];
       if (!p) continue;
@@ -389,8 +392,8 @@ export function compile(song: Song): Compiled {
           }
       } else if (p.type === 'chords') {
         const spans = explicit(p, clip);
-        playChords(spans, compHits(clip, p.rhythm, spans, p.seed), p.voicing, clip, 0, out);
-      } else follow(p, clip, out);
+        playChords(spans, compHits(clip, p.rhythm, spans, p.seed), p.voicing, clip, 0, out, full);
+      } else follow(p, clip, out, full);
     }
     out.sort((a, b) => a.tick - b.tick || a.pitch - b.pitch);
     busy.delete(key);

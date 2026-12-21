@@ -9,6 +9,12 @@ import { barLen, meter, newId, newSong, newTrack, type Meter, type Pattern, type
 import { instrumentLabel } from './audio';
 
 /** rig: ready-made effects, by id. */
+/**
+ * A part's volume in the mix. The instruments are matched in loudness (audio.ts), so this sets the balance by role:
+ * drums a little over the bass, chords 2 to 3 dB under it; distorted guitars already sound big (measured 2026-12-22).
+ */
+export const level = (x: { instrument: string; volume: number }) => Math.min(1, Math.round(x.volume * 10 ** ((/crunch|drive/.test(x.instrument) ? 0 : 3) / 20) * 100) / 100);
+
 export interface Part { instrument: string; rhythm: string; voicing: Voicing; volume: number; seed: number; rig?: string }
 /** Everything that was picked. The same plan always gives the same track. */
 export interface BackingPlan {
@@ -185,7 +191,7 @@ export function makeBacking(p: BackingPlan): Song {
     names.set(instrument, n);
     return instrumentLabel(instrument) + (n > 1 ? ` ${n}` : '');
   };
-  const comp = newTrack({ name: label(lead.instrument), ...sound(lead), volume: lead.volume, color: 3 });
+  const comp = newTrack({ name: label(lead.instrument), ...sound(lead), volume: level(lead), color: 3 });
   const spots: { letter: string; at: number; dur: number; nth: number }[] = [];
   const made = new Map<string, string>(); // one chord pattern per section letter and key
   let bar = 0;
@@ -233,10 +239,10 @@ export function makeBacking(p: BackingPlan): Song {
   const follow = { type: 'follow', len, harmony: comp.id, rhythmFrom: null, octave: 0 } as const;
   const tag = (second: number) => (multi ? ` ${second ? 'B' : 'A'}` : '');
   s.tracks = [
-    track({ name: 'Drums', kind: 'drums', ...sound({ instrument: p.drums.kit, rig: p.drums.rig }), volume: 0.62, color: 0 }, 0, (id, b) => ({ id, type: 'beat', name: `${feel.label}${tag(b)}`, len, style: p.drums.style, meter: null, fills: p.drums.fills, busy: p.drums.busy, seed: p.drums.seed + b })),
+    track({ name: 'Drums', kind: 'drums', ...sound({ instrument: p.drums.kit, rig: p.drums.rig }), volume: 0.5, color: 0 }, 0, (id, b) => ({ id, type: 'beat', name: `${feel.label}${tag(b)}`, len, style: p.drums.style, meter: null, fills: p.drums.fills, busy: p.drums.busy, seed: p.drums.seed + b })),
     track({ name: 'Bass', ...sound(p.bass), volume: 0.8, color: 2 }, 0, (id, b) => ({ ...follow, id, name: `Bass line${tag(b)}`, role: 'bass', style: p.bass.style, voicing: 'piano', seed: p.bass.seed + b })),
     comp,
-    ...extras.map((x, i) => track({ name: label(x.instrument), ...sound(x), volume: x.volume, color: 4 + i }, p.build && spots.length > 1 ? 1 : 0, (id, b) => ({
+    ...extras.map((x, i) => track({ name: label(x.instrument), ...sound(x), volume: level(x), color: 4 + i }, p.build && spots.length > 1 ? 1 : 0, (id, b) => ({
       ...follow, id, name: `${instrumentLabel(x.instrument)} part${tag(b)}`, role: x.rhythm.startsWith('arp') ? 'arp' : 'chords', style: x.rhythm, voicing: x.voicing, seed: x.seed + b,
     }))),
   ];

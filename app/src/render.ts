@@ -1,5 +1,5 @@
 // A song, or a stretch of it, rendered to a WAV file faster than real time, with the same sounds and effects as playback.
-import { Channel, inContext, loadInstrument, sound } from './audio';
+import { Channel, hasBass, inContext, loadInstrument, sound } from './audio';
 import type { Compiled } from './compile';
 
 export interface RenderOptions {
@@ -29,7 +29,7 @@ export async function renderSong(c: Compiled, o: RenderOptions): Promise<AudioBu
       seen.set(t.instrument, nth + 1);
       if (!heard.includes(t)) return null;
       const ch = new Channel();
-      ch.set(t.instrument, t.volume, t.pan ?? nth % 2 === 1, t.fx, bpm);
+      ch.set(t.instrument, t.volume, t.pan ?? nth % 2 === 1, t.fx, bpm, hasBass(tracks));
       return ch.input;
     });
     for (let k = 0; k < o.times; k++) {
