@@ -34,7 +34,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - run: npm test
+      - name: Original site's tests
+        run: node --test tests/*.test.js # Node 22 doesn't take a folder here
       - run: npm ci
         working-directory: app
       - run: npm test
