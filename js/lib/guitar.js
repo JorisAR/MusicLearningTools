@@ -79,6 +79,22 @@ export function inInstance(inst, s, f) {
   return f >= lo && f <= hi;
 }
 
+/**
+ * A scale laid out with the same number of notes on every string (three-notes-per-string shapes, or the
+ * two-per-string boxes of a pentatonic). `step` is the scale step it starts on, on the low E string.
+ * Returns [{ s, f, midi }] from low to high, as low on the neck as it fits.
+ */
+export function perString(rootPc, intervals, step, count, tuning = TUNINGS.standard) {
+  const steps = intervals.length;
+  const midi = (k) => rootPc + 12 * Math.floor(k / steps) + intervals[mod12to(k, steps)];
+  const lay = (from) => tuning.midi.flatMap((open, s) => Array.from({ length: count }, (_, i) => ({ s, f: midi(from + s * count + i) - open, midi: midi(from + s * count + i) })));
+  for (let k = step; ; k += steps) {
+    const shape = lay(k);
+    if (shape.every((n) => n.f >= 0)) return shape;
+  }
+}
+const mod12to = (k, n) => ((k % n) + n) % n;
+
 export function midiAt(s, f, tuning = TUNINGS.standard) {
   return tuning.midi[s] + f;
 }

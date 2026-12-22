@@ -50,10 +50,10 @@ describe('effects', () => {
 });
 
 describe('mix', () => {
-  it('sets parts by role: chords up, distorted guitars as they are, never past full', async () => {
+  it('sets parts by role: chords up, distorted guitars a little more, never past full', async () => {
     const { level } = await import('../src/bands');
     expect(level({ instrument: 'piano', volume: 0.5 })).toBeGreaterThan(0.5);
-    expect(level({ instrument: 'driveGuitar', volume: 0.5 })).toBe(0.5);
+    expect(level({ instrument: 'driveGuitar', volume: 0.5 })).toBe(0.79);
     expect(level({ instrument: 'organ', volume: 0.9 })).toBe(1);
   });
 

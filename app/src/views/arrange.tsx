@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { Surface, ink, box, FONT, type Point, type Rect, type Grab } from '../ui/surface';
-import { Icon, IconButton, Sheet, Field, Select, Stepper, TextInput } from '../ui/bits';
+import { Scroller, Icon, IconButton, Sheet, Field, Select, Stepper, TextInput } from '../ui/bits';
 import { Effects } from './effects';
 import { PatternPanel } from './pattern';
 import { SectionSheet, partsOf, partAt, transposeSong } from './section';
@@ -322,7 +322,7 @@ export function Arrange({ goEdit }: { goEdit: () => void }) {
   const sel = currentClip.value;
   return (
     <div class="view">
-      <div class="bar-tools">
+      <Scroller class="bar-tools">
         <button type="button" class="btn small" onClick={() => setNewTrack(true)}><Icon name="plus" size={16} />Track</button>
         <button type="button" class="btn small quiet" title="Settings of the section at the playhead" onClick={() => setSection(partAt(c, tick.value))}>{pretty(nowBar.value.key)} {SCALES[nowBar.value.scale]?.name.toLowerCase()} · {nowBar.value.meter.num}/{nowBar.value.meter.den} · {Math.round((s.tempos.findLast((t) => t.at <= nowBar.value.tick) ?? s.tempos[0]).bpm)} bpm</button>
         <IconButton icon="dice" label="Randomize" onClick={() => setDiceOpen(true)} />
@@ -330,7 +330,7 @@ export function Arrange({ goEdit }: { goEdit: () => void }) {
         <label>Snap <Select label="Snap" value={snap} options={[['bar', 'Bar'], ['beat', 'Beat']]} onChange={(v) => setSnap(v as 'bar')} /></label>
         <IconButton icon="minus" label="Zoom out" onClick={() => setZoom(1 / 1.4, 100)} />
         <IconButton icon="plus" label="Zoom in" onClick={() => setZoom(1.4, 100)} />
-      </div>
+      </Scroller>
       <div class="arrange">
         <div class="heads" onWheel={(e) => scroller.current?.scrollBy(0, e.deltaY)}>
           <div class="heads-top" />

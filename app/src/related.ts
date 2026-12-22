@@ -79,5 +79,6 @@ export function targets(sym: string): { pc: number; token: string }[] {
   const tones: { pc: number; token: string }[] = ch.tones;
   const guide = tones.filter((t) => /^[b#]?3$|^(b|bb)?7$|^6$|^4$/.test(t.token));
   const sevenish = guide.some((t) => /7|6/.test(t.token));
+  if (!guide.length) return tones; // a power chord
   return sevenish ? guide : [...guide, ...tones.filter((t) => t.token === '1')];
 }

@@ -1,13 +1,15 @@
 // Songs: your songs and the built-in library.
 import { saveFile } from '../native';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Icon, IconButton, Sheet } from '../ui/bits';
-import { surprise } from './backing';
+import { IconButton, Sheet } from '../ui/bits';
 import { ink } from '../ui/surface';
 import { compile } from '../compile';
 import { newSong, newId, normalizeSong, TRACK_COLORS, type Song } from '../model';
 import { listSongs, saveSong, deleteSong, restore } from '../storage';
-import { midiToSong } from '../import';
+import { midiToSong } from '../import/midi';
+import { toText, unzip, xmlToSong } from '../import/musicxml';
+import { readCharts, type Chart } from '../import/ireal';
+import { Importing, isPage } from './importing';
 import { SaveAudio } from './audiofile';
 import { LIBRARY } from '../library';
 import { openSong, say, theme, flush } from '../state';
@@ -23,7 +25,7 @@ export function Songs() {
   const [mine, setMine] = useState<Song[] | null>(null);
   const [menu, setMenu] = useState<Song | null>(null);
   const [error, setError] = useState('');
-  const file = useRef<HTMLInputElement>(null);
+  const [charts, setCharts] = useState<Chart[] | null>(null); // the Import sheet is open, with these charts to pick from
   const refresh = async () => {
     try { await flush(); setMine(await listSongs()); } catch { setMine([]); setError('This browser is blocking storage, so songs can’t be saved here.'); }
   };
@@ -31,28 +33,52 @@ export function Songs() {
 
   async function importFiles(files: Iterable<File>) {
     setError('');
+    setCharts(null);
     const done: Song[] = [];
+    const found: Chart[] = [];
+    const bad: string[] = [];
     let restored = false;
     for (const f of files) {
       try {
         const buf = await f.arrayBuffer();
-        const isMidi = new TextDecoder().decode(buf.slice(0, 4)) === 'MThd';
-        const json = isMidi ? null : JSON.parse(new TextDecoder().decode(buf));
-        if (json?.backup && Array.isArray(json.songs)) {
-          const n = await restore(json);
-          say(`${n.added} ${n.added === 1 ? 'song' : 'songs'} restored.${n.kept ? ` ${n.kept} already here.` : ''}${n.bad ? ` ${n.bad} couldn’t be read.` : ''}`);
-          restored = true;
-          continue;
+        const bytes = new Uint8Array(buf);
+        const title = f.name.replace(/\.[^.]+$/, '');
+        const head = String.fromCharCode(...bytes.slice(0, 4));
+        let s: Song;
+        if (head === 'MThd') s = midiToSong(buf, title);
+        else if (head.startsWith('PK')) s = xmlToSong(await unzip(buf), title);
+        else {
+          const text = toText(bytes);
+          if (isPage(text)) { found.push(...readCharts(text)); continue; }
+          if (/^\s*</.test(text)) s = xmlToSong(text, title);
+          else {
+            const json = JSON.parse(text);
+            if (json?.backup && Array.isArray(json.songs)) {
+              const n = await restore(json);
+              say(`${n.added} ${n.added === 1 ? 'song' : 'songs'} restored.${n.kept ? ` ${n.kept} already here.` : ''}${n.bad ? ` ${n.bad} couldn’t be read.` : ''}`);
+              restored = true;
+              continue;
+            }
+            s = { ...normalizeSong(json), id: newId(), library: undefined };
+          }
         }
-        const s = isMidi ? midiToSong(buf, f.name.replace(/\.midi?$/i, '')) : { ...normalizeSong(json), id: newId(), library: undefined };
         await saveSong(s);
         done.push(s);
       } catch (err) {
-        setError(`${f.name}: ${err instanceof SyntaxError ? 'this is not a MIDI file or a song from this app.' : (err as Error).message}`);
+        bad.push(`${f.name}: ${err instanceof SyntaxError ? 'this is not a kind of file the app can read.' : (err as Error).message}`);
       }
     }
-    if (done.length === 1 && !restored) go(done[0]);
+    setError(bad.join(' '));
+    if (found.length) { setCharts(found); if (done.length || restored) refresh(); }
+    else if (done.length === 1 && !restored) go(done[0]);
     else if (done.length || restored) refresh();
+  }
+  async function addSongs(songs: Song[], bad: string[]) {
+    setCharts(null);
+    setError(bad.join(' '));
+    try { for (const s of songs) await saveSong(s); } catch { return setError('This browser is blocking storage, so songs can’t be saved here.'); }
+    if (songs.length === 1) go(songs[0]);
+    else if (songs.length) { say(`${songs.length} songs added.`); refresh(); }
   }
 
   return (
@@ -62,15 +88,14 @@ export function Songs() {
           <div class="songs-head">
             <h1>Songs</h1>
             <div class="row">
-              <button type="button" class="btn" onClick={() => file.current?.click()} title="MIDI files, songs and backups">Import</button>
+              <button type="button" class="btn" onClick={() => setCharts([])}>Import</button>
               <button type="button" class="btn" onClick={async () => { const s = newSong({ title: 'New song' }); await saveSong(s).catch(() => {}); go(s); }}>New song</button>
               <a class="btn" href="#/backing">Backing tracks</a>
-              <button type="button" class="btn main" title="Make up a new backing track and play it" onClick={surprise}><Icon name="dice" />Surprise me</button>
-              <input ref={file} type="file" hidden multiple accept=".mid,.midi,.json,audio/midi,application/json" onChange={(e) => { importFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
+              <a class="btn" href="#/live">Live</a>
             </div>
           </div>
           {error && <p class="bad" role="alert">{error}</p>}
-          {mine?.length === 0 && <p class="empty">Nothing here yet. Start a new song, or import a MIDI file to play along with. Your songs are kept on this device.</p>}
+          {mine?.length === 0 && <p class="empty">Nothing here yet. Start a new song, or import MIDI, sheet music or iReal Pro charts to play along with. Your songs are kept on this device.</p>}
           {!!mine?.length && <div class="song-list">{mine.map((s) => <Card key={s.id} s={s} onMenu={() => setMenu(s)} />)}</div>}
         </section>
         <section class="stack">
@@ -78,6 +103,7 @@ export function Songs() {
           <div class="song-list">{LIBRARY.map((s) => <Card key={s.id} s={s} />)}</div>
         </section>
       </div>
+      {charts && <Importing key={charts.length} charts={charts} onFiles={importFiles} onSongs={addSongs} onClose={() => setCharts(null)} />}
       {audio && <SaveAudio s={audio} onClose={() => setAudio(null)} />}
       {menu && (
         <Sheet title={menu.title} onClose={() => setMenu(null)}>

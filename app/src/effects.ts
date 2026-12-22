@@ -29,10 +29,10 @@ const hard: Shape = (x) => { const y = 4 * x; return y / (1 + Math.abs(y) ** 3) 
 // tight: how much bass goes before the clipping. push: a bump in the middle. level: makes up for the added loudness.
 interface Dirt { tight: number; push: number; from: number; to: number; shape: string; second?: number; scoop?: number; level: number }
 const DIRT: Record<string, Dirt> = {
-  overdrive: { tight: 200, push: 5, from: 2, to: 26, shape: 'soft', level: 0.24 },
+  overdrive: { tight: 140, push: 5, from: 2, to: 26, shape: 'soft', level: 0.24 },
   distortion: { tight: 130, push: 2, from: 6, to: 70, shape: 'hard', level: 0.25 * dB(-1.5) },
   fuzz: { tight: 70, push: 0, from: 12, to: 150, shape: 'fuzz', level: 0.22 * dB(-1) },
-  metal: { tight: 260, push: 6, from: 10, to: 90, shape: 'soft', second: 5, scoop: -4, level: 0.22 * dB(-2) },
+  metal: { tight: 170, push: 6, from: 10, to: 90, shape: 'soft', second: 5, scoop: -4, level: 0.22 * dB(-2) },
 };
 const SHAPES: Record<string, Shape> = { soft: lopsided(2, 0.18), hard, fuzz: lopsided(5, 0.5) };
 

@@ -2,7 +2,7 @@
 // Dm9 in C → D Dorian, Bø7 → B Locrian, G7alt → G Altered, Fmaj7 in C → F Lydian …
 
 import { SCALES, MODE_LADDER, pitchClass, mod12, pretty } from './theory.js';
-import { chordQuality } from './chords.js';
+import { chordQuality, isPower } from './chords.js';
 
 // Semitones from a mode's root down to its parent major scale's root.
 const MODE_OFFSET = { lydian: 5, major: 0, mixolydian: 7, dorian: 2, minor: 9, phrygian: 4, locrian: 11 };
@@ -25,8 +25,9 @@ function roleIn(key, keyScale, roman) {
  */
 export function chordScale(chord, key = 'C', keyScale = 'major') {
   const has = (tok) => chord.tones.some((t) => t.token === tok);
-  const q = chordQuality(chord);
   const degree = mod12(chord.rootPc - parentMajorPc(key, keyScale)); // position in the parent major key
+  // A power chord has no third, so the key decides: minor where the key has a minor third over this root.
+  const q = isPower(chord) && [2, 4, 9, 11].includes(degree) ? 'minor' : chordQuality(chord);
   let scale = 'major';
   let why = '';
 

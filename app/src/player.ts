@@ -1,5 +1,5 @@
 // Plays a compiled song on the Web Audio clock. Positions are seconds at speed 1.
-import { audioCtx, output, sound, steadyTimer, loadInstrument, isLoaded, Channel, hasBass } from './audio';
+import { audioCtx, soon, output, sound, steadyTimer, loadInstrument, isLoaded, Channel, hasBass } from './audio';
 import { barHits, playTick, type Layer } from './metro';
 import type { Compiled, PlayNote } from './compile';
 
@@ -8,7 +8,8 @@ export interface Gaps { play: number; rest: number; keepDrums: boolean }
 /** Speed added each time the loop comes round, up to a limit. */
 export interface Ramp { by: number; to: number }
 
-const AHEAD = 0.14; // seconds scheduled ahead
+/** Seconds scheduled ahead: enough for a slow moment on top of what the device keeps ready. */
+const ahead = () => 0.14 + 2 * (audioCtx().baseLatency || 0);
 
 interface Click { sec: number; accent: number; layer: number }
 
@@ -49,6 +50,34 @@ export class Player {
       this.load();
     }
     if (moved) this.seek(c.tickToSec(at));
+  }
+
+  /** Swap the song while it plays, and let every part but the drums change right away instead of after what is already lined up. */
+  setSongNow(c: Compiled, layers: Layer[]) {
+    this.setSong(c, layers);
+    if (!this.anchors.length) return;
+    const now = audioCtx().currentTime;
+    const { tracks } = c.song;
+    const pitched = (n: PlayNote) => tracks[n.track].kind !== 'drums';
+    for (const [id, g] of this.session) {
+      if (!tracks.some((t) => t.id === id && t.kind !== 'drums')) continue;
+      g.gain.setTargetAtTime(0, now, 0.02);
+      setTimeout(() => g.disconnect(), 250);
+      this.session.delete(id);
+    }
+    const at = Math.max(now + 0.01, this.anchors[0].time);
+    let k = this.anchors.length - 1;
+    while (k > 0 && this.anchors[k].time > at) k--;
+    this.sustain(this.anchors[k].sec + (at - this.anchors[k].time) * this.anchors[k].speed, at, pitched);
+    // The loop may come round between now and the last note that was lined up.
+    for (; k < this.anchors.length; k++) {
+      const a = this.anchors[k];
+      const next = this.anchors[k + 1];
+      const from = Math.max(a.sec, a.sec + (at - a.time) * a.speed);
+      const to = next ? a.sec + (next.time - a.time) * a.speed : this.cursor;
+      for (let i = lowerBound(c.notes, from); i < c.notes.length && c.notes[i].sec < to; i++) if (pitched(c.notes[i])) this.note(c.notes[i], a.time + (c.notes[i].sec - a.sec) / a.speed);
+      if (next) this.sustain(next.sec, next.time, pitched);
+    }
   }
 
   /** Get the recordings this song needs. Resolves when all of them are in memory. */
@@ -105,7 +134,6 @@ export class Player {
   play(countIn = false) {
     const c = this.c;
     if (!c) return;
-    const ctx = audioCtx();
     this.load();
     let from = this.rest;
     if (from >= c.lengthSec - 0.02) from = 0;
@@ -113,7 +141,7 @@ export class Player {
     this.halt();
     this.bpm = this.tempoAt(from);
     this.applyMix();
-    let start = ctx.currentTime + 0.08;
+    let start = soon(0.08);
     if (countIn) {
       const tick = c.secToTick(from + 0.001);
       const bar = c.bars.findLast((b) => b.tick <= tick) ?? c.bars[0];
@@ -134,10 +162,10 @@ export class Player {
   }
 
   /** Start notes that are already sounding at this position. */
-  private sustain(sec: number, time: number) {
+  private sustain(sec: number, time: number, which: (n: PlayNote) => boolean = () => true) {
     for (const n of this.c!.notes) {
       if (n.sec >= sec) break;
-      if (n.endSec - sec > 0.12 && this.c!.song.tracks[n.track].kind !== 'drums') this.note(n, time, sec);
+      if (n.endSec - sec > 0.12 && this.c!.song.tracks[n.track].kind !== 'drums' && which(n)) this.note(n, time, sec);
     }
   }
 
@@ -159,7 +187,7 @@ export class Player {
     const until = this.heard(from, t.kind === 'drums');
     if (until == null) return;
     const len = Math.min(n.endSec, until) - from;
-    sound(t.instrument, n.pitch, time, len / this.speed, n.vel, this.dest(t.id));
+    sound(t.instrument, n.pitch, time, len / this.speed, n.vel, this.dest(t.id), n.slur && from === n.sec, n.palm);
   }
 
   private pump() {
@@ -170,7 +198,7 @@ export class Player {
     if (Math.abs(bpm - this.bpm) > this.bpm * 0.01) { this.bpm = bpm; this.applyMix(); }
     for (;;) {
       const anchor = this.anchors[this.anchors.length - 1];
-      const horizon = anchor.sec + (now + AHEAD - anchor.time) * anchor.speed;
+      const horizon = anchor.sec + (now + ahead() - anchor.time) * anchor.speed;
       const looping = !!this.loop && this.cursor < this.loop.b;
       const end = looping ? this.loop!.b : c.lengthSec;
       const to = Math.min(horizon, end);
@@ -233,7 +261,7 @@ export class Player {
     this.rest = s;
     if (!this.playing) return;
     this.cut();
-    this.begin(audioCtx().currentTime + 0.03, s);
+    this.begin(soon(0.03), s);
     this.pump();
   }
 

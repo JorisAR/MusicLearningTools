@@ -1,12 +1,13 @@
 // Metronome: any meter, plus polyrhythm and polymeter layers. Inside a song, the same layers
 // become the song's click.
+import { tapTempo } from '../tap';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { signal, effect } from '@preact/signals';
 import { Dice, Field, Icon, IconButton, Seg, Select, Stepper, Toggle } from '../ui/bits';
 import { MeterInput } from '../views/pattern';
 import { ink, FONT } from '../ui/surface';
 import { barHits, accentsOf, playTick, TONES, type Layer, type Tone } from '../metro';
-import { audioCtx, output, steadyTimer } from '../audio';
+import { audioCtx, output, soon, steadyTimer } from '../audio';
 import { pref, layers, song, nowBar, tick, playing, togglePlay, clickOn, theme } from '../state';
 import { pick as pickOne } from '../harmony';
 import { meter, newId, TRACK_COLORS, type Meter } from '../model';
@@ -32,7 +33,7 @@ const barSeconds = () => (count.value === 'pulse' ? (60 / bpm.value) * sig.value
 
 /** Works in bar phase, so tempo and layers can change mid-bar without a hiccup. */
 function pump() {
-  const until = audioCtx().currentTime + 0.14;
+  const until = audioCtx().currentTime + 0.14 + 2 * (audioCtx().baseLatency || 0);
   while (cursor < until) {
     const len = barSeconds();
     marks.push({ time: cursor, frac: phase, pulse, rate: 1 / len });
@@ -64,7 +65,7 @@ function start() {
   if (playing.value) togglePlay();
   phase = pulse = bar = 0;
   marks = [];
-  cursor = audioCtx().currentTime + 0.08;
+  cursor = soon(0.08);
   running.value = true;
   stopTimer = steadyTimer(25, pump);
   pump();
@@ -80,14 +81,8 @@ const follow = () => {
 };
 requestAnimationFrame(follow);
 
-let taps: number[] = [];
-function tap() {
-  const now = performance.now();
-  if (now - (taps[taps.length - 1] ?? 0) > 2000) taps = [];
-  taps.push(now);
-  if (taps.length > 6) taps.shift();
-  if (taps.length > 1) bpm.value = Math.max(20, Math.min(400, Math.round(60000 / ((now - taps[0]) / (taps.length - 1)))));
-}
+const tapped = tapTempo();
+const tap = () => { const v = tapped(); if (v) bpm.value = Math.max(20, Math.min(400, v)); };
 
 /** Another meter with one layer across it. The tempo stays. */
 function challenge() {

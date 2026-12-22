@@ -1,10 +1,11 @@
 // App state. One open song, shared by every view. Change it only through edit().
 import { signal, computed, effect, batch } from '@preact/signals';
-import { compile, chordAt, barAt, type Compiled } from './compile';
+import { compile, chordAt, nextChord, barAt, type Compiled } from './compile';
 import { newSong, newId, type Song, type Pattern, type Track, type Clip } from './model';
 import { Player, type Gaps, type Ramp } from './player';
 import { saveSong } from './storage';
-import { audioCtx } from './audio';
+import { audioCtx, useBuffering, type Buffering } from './audio';
+import { isNative } from './native';
 import type { Layer } from './metro';
 
 export type View = 'arrange' | 'edit' | 'play';
@@ -168,7 +169,13 @@ export const ramp = signal<Ramp | null>(null);
 export const gaps = signal<Gaps | null>(null);
 
 player.onEnd = () => { playing.value = false; tick.value = 0; };
-effect(() => player.setSong(compiled.value, layers.value));
+let atOnce = false;
+effect(() => { const c = compiled.value; const l = layers.value; if (atOnce) player.setSongNow(c, l); else player.setSong(c, l); });
+/** Swap the song under the playhead, heard right away. For live chords, which can't wait for what is lined up. */
+export function swapNow(s: Song) {
+  atOnce = true;
+  try { song.value = s; } finally { atOnce = false; }
+}
 effect(() => { player.click = clickOn.value; });
 player.onSpeed = (v) => { speed.value = v; };
 effect(() => { player.ramp = ramp.value; });
@@ -181,7 +188,14 @@ effect(() => {
   player.loop = l && l.a < c.length ? { a: c.tickToSec(l.a), b: c.tickToSec(Math.min(l.b, c.length)) } : null;
 });
 
-const sync = () => { if (playing.value && player.playing) tick.value = compiled.value.secToTick(player.position()); };
+/** Counts the times the playhead moved by something other than playing on: a seek, or a loop coming round. */
+export const jumps = signal(0);
+const sync = () => {
+  if (!playing.value || !player.playing) return;
+  const now = compiled.value.secToTick(player.position());
+  if (now < tick.value - 60) jumps.value++;
+  tick.value = now;
+};
 const frame = () => { sync(); requestAnimationFrame(frame); };
 requestAnimationFrame(frame);
 setInterval(sync, 100); // keeps the playhead moving when the page isn't painting
@@ -211,6 +225,7 @@ export function seekTick(t: number) {
   const x = Math.max(0, Math.min(t, c.length - 1));
   player.seek(c.tickToSec(x));
   tick.value = x;
+  jumps.value++;
 }
 export function setSpeed(v: number) {
   speed.value = Math.round(Math.min(2, Math.max(0.2, v)) * 100) / 100;
@@ -255,5 +270,17 @@ export function toggleLoop() {
 }
 
 /** The chord and bar under the playhead. These only notify when they change. */
+/** Phones keep more sound ready unless you say otherwise. Counts from the next start of the app. */
+export const buffering = pref<Buffering>('buffering', isNative || /Android|iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '') ? 'steady' : 'quick');
+useBuffering(buffering.value);
+
 export const nowChord = computed(() => chordAt(compiled.value, tick.value));
 export const nowBar = computed(() => barAt(compiled.value.bars, tick.value));
+/** The chord that comes after this one, and the tick it's due. In a loop that can be past the loop's end, on its next round. */
+export const comingUp = computed(() => {
+  const now = nowChord.value;
+  const l = loop.value;
+  const at = now ? Math.min(now.end, l && nowBar.value.tick >= l.a && nowBar.value.tick < l.b ? l.b : Infinity) - 1 : nowBar.value.tick;
+  const chord = nextChord(compiled.value, at, l);
+  return chord && { chord, due: at + chord.in };
+});

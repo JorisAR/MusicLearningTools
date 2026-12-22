@@ -2,8 +2,8 @@
 import { useComputed } from '@preact/signals';
 import { Seg } from '../ui/bits';
 import { Keys, Neck, type Mark } from '../ui/instruments';
-import { compiled, nowBar, nowChord, pref, tick } from '../state';
-import { chordOf, nextChord } from '../compile';
+import { comingUp, nowBar, nowChord, pref, tick } from '../state';
+import { chordOf } from '../compile';
 import { moveChord, moveScale, targets } from '../related';
 import { mod12, pretty, spellScale, SCALES } from '@engine/lib/theory.js';
 import { noteNameFor } from '@engine/lib/chords.js';
@@ -18,12 +18,11 @@ const forWho = pref<For>('guideFor', 'guitar');
 const TOKEN: Record<string, string> = { '1': 'root', '3': '3rd', b3: '♭3rd', '4': '4th', '6': '6th', '7': '7th', b7: '♭7th', bb7: '♭♭7th' };
 
 export function GuideLane() {
-  const c = compiled.value;
   const now = nowChord.value;
   const bar = nowBar.value;
-  const next = nextChord(c, now ? now.end - 1 : bar.tick);
+  const { chord: next, due } = comingUp.value ?? { chord: null, due: 0 };
   const beat = 1920 / bar.meter.den;
-  const left = useComputed(() => (next ? Math.max(0, Math.ceil((next.tick - tick.value) / beat - 0.001)) : null)).value;
+  const left = useComputed(() => (next ? Math.max(0, Math.ceil((due - tick.value) / beat - 0.001)) : null)).value;
   const who = forWho.value;
   const shift = SHIFT[who];
   const scale = now?.scale ? { root: now.scale.root as string, id: now.scale.scale as string } : { root: bar.key, id: bar.scale };

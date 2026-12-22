@@ -1,23 +1,28 @@
 // Backing tracks: draw a new one from a genre, keep the pieces you like, change anything while it plays.
 // What plays here is a draft. "Open as a song" saves it as an ordinary song.
 import { useEffect, useState } from 'preact/hooks';
-import { Dice, Field, Icon, IconButton, Select, Stepper, Toggle } from '../ui/bits';
+import { Scroller, Dice, Field, Icon, IconButton, Select, Stepper, Toggle } from '../ui/bits';
 import { KeyPicker } from './section';
 import { MeterInput } from './pattern';
 import { Practice } from './practice';
 import { familyOf, rigOptions } from '../fx';
-import { FORMS, KEY_PLANS, chorusBars, drawPiece, drawRig, feelOf, inKey, makeBacking, meterOf, newB, readChords, rollPlan, type BackingPlan, type Part, type Piece } from '../bands';
+import { Arrangement } from './arrangement';
+import { KEY_PLANS, drawPiece, drawRig, feelOf, inKey, makeBacking, meterOf, rollPlan, roundBars, upgradePlan, works, type BackingPlan, type Part, type Piece } from '../bands';
 import { GENRES } from '../genres';
-import { PROGRESSIONS, newSeed, progressionText } from '../harmony';
+import { newSeed } from '../harmony';
 import { BASS_STYLES, COMP_RHYTHMS, DRUM_STYLES } from '../groove';
-import { INSTRUMENTS, KITS, audioCtx, instrumentLabel, isBass } from '../audio';
+import { INSTRUMENTS, KITS, instrumentLabel, isBass } from '../audio';
 import { song, compiled, openSong, playing, waiting, togglePlay, loop, pref, ramp, gaps, nowChord, nowBar, tick, seekTick, say } from '../state';
 import { saveSong } from '../storage';
 import { newId } from '../model';
+import { POCKETS, pocketFor } from '../players';
 import { pretty } from '@engine/lib/theory.js';
 
 const DRAFT = 'backing-draft';
-const saved = pref<BackingPlan | null>('backing2', null);
+/** Live plays with this same band. */
+export const plan = pref<BackingPlan | null>('backing2', null);
+const saved = plan;
+saved.value = upgradePlan(saved.value);
 /** Where new tracks come from: any genre, one genre, or one feel. */
 const from = pref<{ genre?: string; feel?: string }>('backingFrom', {});
 const hold = pref<Piece[]>('backingHold', []);
@@ -25,32 +30,15 @@ const past: BackingPlan[] = [];
 const FULL_CYCLE: Record<string, number> = { fourth: 12, half: 12, whole: 6, minor: 4 };
 const sounds = (bass: boolean) => INSTRUMENTS.map((g) => ({ group: g.group, items: g.ids.filter((x) => isBass(x) === bass).map((x) => [x, instrumentLabel(x)] as [string, string]) })).filter((g) => g.items.length);
 
-let playNow = false;
-/** From anywhere: make something up and play it. */
-export function surprise() {
-  audioCtx(); // wake the audio while we're still inside the tap
-  from.value = {};
-  hold.value = [];
-  if (saved.value) past.push(saved.value);
-  saved.value = rollPlan();
-  playNow = true;
-  location.hash = '#/backing';
-}
-
 export function Backing() {
   const [plan, setPlan] = useState<BackingPlan>(() => (saved.value ??= rollPlan()));
   const { genre, feel } = feelOf(plan);
   const m = meterOf(plan);
-  const bad = [...readChords(plan.chords, m).bad, ...(plan.form.includes('B') ? readChords(plan.chordsB, m).bad : [])];
-  const works = (p: BackingPlan) => { const r = readChords(p.chords, meterOf(p)); return !r.bad.length && r.chords.length > 0 && !(p.form.includes('B') && readChords(p.chordsB, meterOf(p)).bad.length); };
   const ok = works(plan);
-  const mine = PROGRESSIONS.find((x) => progressionText(x, plan.key) === plan.chords.trim());
   const live = song.value.id === DRAFT;
   const on = live && playing.value;
 
   useEffect(() => {
-    if (playNow) setTimeout(listen);
-    playNow = false;
     return () => { if (song.value.id === DRAFT && playing.value) togglePlay(); };
   }, []);
 
@@ -111,10 +99,16 @@ export function Backing() {
     if (was) togglePlay();
   };
 
-  const fits = [...new Set(feel.chords)].map((id) => PROGRESSIONS.find((x) => x.id === id)!);
-  const others = PROGRESSIONS.filter((x) => !fits.includes(x));
-  const item = (x: (typeof PROGRESSIONS)[number]) => [x.id, x.label] as [string, string];
-  const section = live ? compiled.value.sections.findLast((x) => x.tick <= tick.value)?.name : '';
+  const nth = live ? compiled.value.sections.findLastIndex((x) => x.tick <= tick.value) : -1;
+  const section = compiled.value.sections[nth]?.name ?? '';
+  const first = plan.ends ? 1 : 0; // after the intro
+  const playingBlock = nth < first || nth - first >= plan.form.length * plan.times ? -1 : (nth - first) % plan.form.length;
+  const playFrom = (block: number) => {
+    if (!ok) return;
+    if (!on) listen();
+    const x = compiled.value.sections[block + first];
+    if (x) seekTick(x.tick);
+  };
   const part = (i: number, patch: Partial<Part>) => set({ parts: plan.parts.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
   const rig = (label: string, instrument: string, value: string | undefined, onChange: (v: string) => void) => <Select label={label} value={value ?? ''} options={[{ group: 'Effects', items: [['', 'No effects']] }, ...rigOptions(instrument)]} onChange={onChange} />;
   const names = [...new Set([...plan.parts.map((x) => x.instrument), plan.bass.instrument])].map((x, i) => (i ? instrumentLabel(x).toLowerCase() : instrumentLabel(x)));
@@ -142,44 +136,34 @@ export function Backing() {
             <h1>{feel.label} in {pretty(plan.key)}</h1>
             <p class="hint">{genre.label}, {plan.meter.join('/')} at {plan.bpm} bpm. {names.join(', ')}.</p>
           </div>
-          <button type="button" class="btn" disabled={!ok} onClick={open}>Open as a song</button>
+          <div class="row">
+            <a class="btn" href="#/live">Play it live</a>
+            <button type="button" class="btn" disabled={!ok} onClick={open}>Open as a song</button>
+          </div>
         </div>
         <div class="stack" style={{ gap: '10px' }}>
-          <div class="chips" role="group" aria-label="Genre">
+          <Scroller class="chips" label="Genre">
             {chip('Any genre', !from.value.genre, () => roll({}))}
             {GENRES.map((g) => chip(g.label, from.value.genre === g.id, () => roll({ genre: g.id })))}
-          </div>
+          </Scroller>
           {from.value.genre && (
-            <div class="chips sub" role="group" aria-label="Feel">
+            <Scroller class="chips sub" label="Feel">
               {chip('Any feel', !from.value.feel, () => roll({ genre: from.value.genre }))}
               {GENRES.find((g) => g.id === from.value.genre)?.feels.map((f) => chip(f.label, from.value.feel === f.id, () => roll({ genre: from.value.genre, feel: f.id })))}
-            </div>
+            </Scroller>
           )}
           <p class="hint">Every tap makes a new track. Lock a piece below to keep it.</p>
         </div>
 
+        {piece('chords', 'Chords', <Arrangement plan={plan} put={put} at={on ? playingBlock : -1} playFrom={playFrom} />)}
         <div class="backing-cols">
           <div class="stack">
-            {piece('chords', 'Chords', (
-              <>
-                <Select label="Progression" value={mine?.id ?? ''} options={[...(mine ? [] : [{ group: 'Now', items: [['', 'Made up, or your own']] as [string, string][] }]), { group: `Fits ${feel.label.toLowerCase()}`, items: fits.map(item) }, { group: 'More', items: others.map(item) }]}
-                  onChange={(id) => { const x = PROGRESSIONS.find((q) => q.id === id); if (x) set({ chords: progressionText(x, plan.key), scale: x.scale }); }} />
-                <textarea aria-label="Chords" rows={3} spellcheck={false} autocapitalize="off" value={plan.chords} onInput={(e) => set({ chords: e.currentTarget.value })} />
-                <Select label="Form" value={plan.form} options={Object.entries(FORMS)} onChange={(form) => set({ form, ...(form !== 'A' && !plan.chordsB.trim() ? { chordsB: newB(plan) } : {}) })} />
-                {plan.form !== 'A' && (
-                  <div class="row" style={{ flexWrap: 'nowrap' }}>
-                    <textarea aria-label="Chords of the B part" rows={2} spellcheck={false} autocapitalize="off" value={plan.chordsB} onInput={(e) => set({ chordsB: e.currentTarget.value })} />
-                    <Dice label="Another B part" onClick={() => set({ chordsB: newB(plan) })} />
-                  </div>
-                )}
-                {bad.length ? <p class="bad" role="alert">Not a chord: {bad.join(', ')}</p> : <p class="hint">One bar between each |. Type your own if you like: Dm7 G7 | Cmaj7</p>}
-              </>
-            ))}
             {piece('key', 'Key', <div class="row"><KeyPicker value={plan} onChange={(k) => put(k.key === plan.key ? { ...plan, scale: k.scale } : inKey({ ...plan, scale: k.scale }, k.key))} /></div>)}
             {piece('tempo', 'Tempo', (
               <>
                 <div class="row"><Stepper label="Tempo" min={30} max={320} by={2} value={plan.bpm} onChange={(bpm) => set({ bpm: Math.round(bpm) })} /><span class="hint">bpm</span></div>
                 <label class="slide"><span class="hint">Swing</span><input type="range" min={0} max={0.5} step={0.01} aria-label="Swing" value={plan.swing} onChange={(e) => set({ swing: +e.currentTarget.value })} /></label>
+                <Field label="Timing"><Select label="Timing" value={plan.pocket ?? pocketFor(plan.genre, plan.feel)} options={Object.entries(POCKETS).map(([k, x]) => [k, x.label] as [string, string])} onChange={(pocket) => set({ pocket })} /></Field>
                 <MeterInput num={m.num} den={m.den} groups={m.groups} onChange={(x) => set({ meter: [x.num, x.den], groups: x.groups })} />
               </>
             ))}
@@ -218,10 +202,14 @@ export function Backing() {
             ))}
             <section class="piece">
               <header><h2>Practice</h2></header>
-              <Field label="Key of each chorus" hint={plan.plan === 'stay' ? `A chorus is ${ok ? chorusBars(plan) : 8} bars.` : 'Each chorus gets its own section, so you can loop or skip to a key.'}>
-                <Select label="Key of each chorus" value={plan.plan} options={Object.entries(KEY_PLANS).map(([k, v]) => [k, v[0]])} onChange={(v) => set({ plan: v, times: FULL_CYCLE[v] ?? 4 })} />
+              <Field label="Key of each round" hint={plan.plan === 'stay' ? `A round is all the sections once: ${ok ? roundBars(plan) : 8} bars.` : 'Each round gets its own section, so you can loop or skip to a key.'}>
+                <Select label="Key of each round" value={plan.plan} options={Object.entries(KEY_PLANS).map(([k, v]) => [k, v[0]])} onChange={(v) => set({ plan: v, times: FULL_CYCLE[v] ?? 4 })} />
               </Field>
-              <Field label="Choruses"><Stepper label="Choruses" min={1} max={24} value={plan.times} onChange={(v) => set({ times: Math.round(v) })} /></Field>
+              <div class="row">
+                <Toggle on={!!plan.shape} onChange={(shape) => set({ shape })}>Quiet and loud sections</Toggle>
+                <Toggle on={!!plan.ends} onChange={(ends) => set({ ends })}>Intro and ending</Toggle>
+              </div>
+              <Field label="Rounds"><Stepper label="Rounds" min={1} max={24} value={plan.times} onChange={(v) => set({ times: Math.round(v) })} /></Field>
               <Practice />
             </section>
           </div>

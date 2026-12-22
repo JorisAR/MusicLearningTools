@@ -79,7 +79,7 @@ function parseQuality(q) {
     [/^[(),]/, () => {}],
   ];
 
-  let rest = q;
+  let rest = q === '5' ? 'no3' : q; // E5, a power chord
   while (rest.length) {
     let matched = false;
     for (const [re, fn] of rules) {
@@ -522,6 +522,9 @@ export function transposeSymbol(symbol, semitones, preferFlats = false) {
   const move = (n) => names[mod12(pitchClass(n) + semitones)];
   return move(m[1]) + m[2] + (m[3] ? `/${move(m[3])}` : '');
 }
+
+/** Only a root and a fifth: neither major nor minor. */
+export const isPower = (chord) => chord.tones.every((t) => t.token === '1' || t.token === '5');
 
 /** Coarse chord family, used by generators and chord-scale suggestions. */
 export function chordQuality(chord) {

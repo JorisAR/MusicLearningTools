@@ -1,6 +1,6 @@
 // Small shared controls.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 const PATHS: Record<string, string> = {
   play: 'M7 4.5v15l12-7.5z',
@@ -9,6 +9,7 @@ const PATHS: Record<string, string> = {
   fwd: 'M6 5v14l9-7zM15.6 5H18v14h-2.4z',
   loop: 'M7 7h9.5l-2-2L16 3.500l4.500 4.500-4.500 4.500-1.500-1.500 2-2H7a3 3 0 0 0-3 3v1H2v-1a5 5 0 0 1 5-5zm10 10H7.500l2 2L8 20.500 3.500 16 8 11.500 9.500 13l-2 2H17a3 3 0 0 0 3-3v-1h2v1a5 5 0 0 1-5 5z',
   left: 'M15 4.500 7.500 12l7.500 7.500 1.800-1.800L11.100 12l5.700-5.700z',
+  check: 'm9.500 18.500-6-6L5 11l4.500 4.500L19 6l1.500 1.500z',
   plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
   minus: 'M4 11h16v2H4z',
   x: 'm6.400 5 5.600 5.600L17.600 5 19 6.400 13.400 12l5.600 5.600-1.400 1.400-5.600-5.600L6.400 19 5 17.600l5.600-5.600L5 6.400z',
@@ -26,6 +27,8 @@ const PATHS: Record<string, string> = {
   up: 'm12 7 8 8-1.500 1.500L12 10l-6.500 6.500L4 15z',
   down: 'm12 17-8-8 1.500-1.500L12 14l6.500-6.500L20 9z',
   dice: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm2 3.200a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm8 0a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm-4 4a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm-4 4a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm8 0a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600z',
+  eye: 'M12 5c5 0 8.800 3.300 10.500 7-1.700 3.700-5.500 7-10.500 7S3.200 15.700 1.500 12C3.200 8.300 7 5 12 5zm0 2c-3.700 0-6.700 2.200-8.300 5 1.600 2.800 4.600 5 8.300 5s6.700-2.200 8.300-5C18.700 9.200 15.700 7 12 7zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
+  mixer: 'M5 3h2v8H5zm-1.500 9h5v3h-5zM5 16h2v5H5zM11 3h2v3h-2zM9.500 7h5v3h-5zM11 11h2v10h-2zM17 3h2v10h-2zm-1.500 11h5v3h-5zM17 18h2v3h-2z',
   lock: 'M12 2.500a4.500 4.500 0 0 1 4.500 4.500v3H18a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 18 21H6a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 6 10h1.500V7A4.500 4.500 0 0 1 12 2.500zm0 2A2.500 2.500 0 0 0 9.500 7v3h5V7A2.500 2.500 0 0 0 12 4.500z',
   unlock: 'M12 2.500a4.500 4.500 0 0 1 4.400 3.500l-2 .5A2.500 2.500 0 0 0 9.500 7v3H18a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 18 21H6a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 6 10h1.500V7A4.500 4.500 0 0 1 12 2.500zM6.500 12v7h11v-7z',
   link: 'M5 4h2v9a3 3 0 0 0 3 3h5v-3.500l6 4.500-6 4.500V18h-5a5 5 0 0 1-5-5z',
@@ -91,6 +94,27 @@ export function TextInput({ value, onCommit, label, class: c }: { value: string;
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = value; e.currentTarget.blur(); } }}
       onBlur={(e) => { const v = e.currentTarget.value.trim(); if (v && v !== value) onCommit(v); else e.currentTarget.value = value; }} />
   );
+}
+
+/** A row that may be wider than the screen. Where there is more, it fades out and shows an arrow. */
+export function Scroller({ class: c = '', label, children }: { class?: string; label?: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ l: false, r: false });
+  const look = () => {
+    const el = ref.current;
+    if (!el) return;
+    const l = el.scrollLeft > 4, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setMore((m) => (m.l === l && m.r === r ? m : { l, r }));
+  };
+  useEffect(() => {
+    const ro = new ResizeObserver(look);
+    ro.observe(ref.current!);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(look); // the contents may have changed
+  const go = (by: number) => ref.current!.scrollBy({ left: by * ref.current!.clientWidth * 0.7, behavior: 'smooth' });
+  const arrow = (side: 'l' | 'r') => more[side] && <button type="button" class={`more ${side}`} aria-label={side === 'l' ? 'Scroll back' : 'Scroll for more'} onClick={() => go(side === 'l' ? -1 : 1)}><Icon name="left" size={18} /></button>;
+  return <div class="scroller"><div ref={ref} class={`${c} scroll-row`} role={label ? 'group' : undefined} aria-label={label} onScroll={look}>{children}</div>{arrow('l')}{arrow('r')}</div>;
 }
 
 /** Dialog on large screens, bottom sheet on phones. */

@@ -41,7 +41,7 @@ export async function renderSong(c: Compiled, o: RenderOptions): Promise<AudioBu
         // A note already ringing where the stretch starts is played from there, as the player does.
         if (n.sec < o.from && (drums || n.endSec - o.from < 0.12)) continue;
         const at = Math.max(n.sec, o.from);
-        sound(tracks[n.track].instrument, n.pitch, start + (at - o.from) / o.speed, (n.endSec - at) / o.speed, n.vel, dest);
+        sound(tracks[n.track].instrument, n.pitch, start + (at - o.from) / o.speed, (n.endSec - at) / o.speed, n.vel, dest, n.slur && at === n.sec, n.palm);
       }
     }
   });

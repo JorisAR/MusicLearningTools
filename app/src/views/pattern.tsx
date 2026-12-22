@@ -5,7 +5,8 @@ import { song, compiled, currentClip, edit, tick, seekTick, selectClip } from '.
 import { deleteClip, repeatClip, splitClip, makeUnique, freeze, usesOf, spansFrom, madeChords, rewrite } from '../ops';
 import { barAt, guitarOptions, chordOf } from '../compile';
 import { textToChords, chordsToText, type BarSpan } from '../chordtext';
-import { meter, barLen, type Pattern, type Voicing } from '../model';
+import { rangeOf } from '../players';
+import { meter, barLen, type Level, type Pattern, type Voicing } from '../model';
 import { DRUM_STYLES, BASS_STYLES, COMP_RHYTHMS } from '../groove';
 import { PROGRESSIONS, realize } from '@engine/lib/chords.js';
 import { pianoVoicing } from '@engine/lib/piano.js';
@@ -49,6 +50,11 @@ export function PatternPanel({ onEdit }: { onEdit?: () => void }) {
         </div>
       )}
       <PatternSettings p={p} />
+      {p.type !== 'notes' && (
+        <Field label="Playing here" hint="Only this clip. Light leaves things out and plays softer.">
+          <Seg label="How much the player does in this clip" value={String(clip.level ?? 1)} options={[['0', 'Light'], ['1', 'Normal'], ['2', 'Full']]} onChange={(v) => edit((s) => { const c = s.tracks.flatMap((t) => t.clips).find((x) => x.id === clip.id); if (!c) return; if (v === '1') delete c.level; else c.level = +v as Level; })} />
+        </Field>
+      )}
       {p.type !== 'notes' && (
         <Field label="Edit note by note" hint="It stops following and updating once it’s converted.">
           <button type="button" class="btn small quiet" onClick={() => freeze(clip.id)}>Convert to notes</button>
@@ -114,7 +120,7 @@ function ChordSettings({ p }: { p: Extract<Pattern, { type: 'chords' }> }) {
   const presets = [{ group: 'Forms and vamps', items: FORMS.map((x) => [x.id, x.label] as [string, string]) }, { group: 'Colorful', items: (PROGRESSIONS as any[]).map((x, i) => [String(i), x.name] as [string, string]) }];
   return (
     <>
-      <Field label="Chords" hint={<>One bar between each |. Use . to hold, % to repeat a bar, - for no chord.</>}>
+      <Field label="Chords" hint={<>One bar between each |. Leave a bar empty and the chords rest while the bass plays on. Use . to hold, % to repeat a bar, - to stop the bass too.</>}>
         <textarea key={text} rows={3} aria-label="Chords" spellcheck={false} onBlur={(e) => e.currentTarget.value.trim() !== text && apply(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}>{text}</textarea>
         {!!bad.length && <p class="bad" role="alert">Not a chord I know: {bad.join(', ')}. The pattern hasn’t changed.</p>}
@@ -188,6 +194,7 @@ function FollowSettings({ p }: { p: Extract<Pattern, { type: 'follow' }> }) {
       {p.role === 'chords' && !p.rhythmFrom && <Field label="Playing style"><Select label="Playing style" value={p.style} options={strums} onChange={(v) => set({ style: v })} /><Dice label="Another playing style" onClick={() => set({ style: other(Object.fromEntries(strums), p.style) })} /></Field>}
       {p.role === 'arp' && !p.rhythmFrom && <Field label="Pattern"><Seg label="Arpeggio" value={p.style} options={arps} onChange={(v) => set({ style: v })} /></Field>}
       {(p.role === 'chords' || p.role === 'arp') && <Field label="Voicing"><Select label="Voicing" value={p.voicing} options={VOICINGS} onChange={(v) => set({ voicing: v as Voicing })} /></Field>}
+      {p.role === 'chords' && !p.rhythmFrom && rangeOf(currentClip.value!.track.instrument).voices === 1 && <Toggle on={!!p.phrases} onChange={(v) => set({ phrases: v || undefined })}>Lead into the next chord</Toggle>}
       {p.role !== 'double' && !p.rhythmFrom && <Variation seed={p.seed} />}
       <Field label="Octave"><Stepper label="Octave" min={-3} max={3} value={p.octave} onChange={(v) => set({ octave: v })} format={(v) => (v > 0 ? `+${v}` : String(v))} /></Field>
       {pitched.some((t) => t.id === p.harmony) && <button type="button" class="btn small quiet" onClick={() => selectClip(s.tracks.find((t) => t.id === p.harmony)!.clips[0]?.id ?? null)}>Go to {s.tracks.find((t) => t.id === p.harmony)!.name}</button>}

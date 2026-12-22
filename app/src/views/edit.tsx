@@ -1,7 +1,7 @@
 // Edit: the piano roll (or drum grid) for the selected pattern, with its settings beside it.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Surface, ink, box, FONT, isBlack, type Grab, type Point, type Rect } from '../ui/surface';
-import { IconButton, Select, Stepper } from '../ui/bits';
+import { Scroller, IconButton, Select, Stepper } from '../ui/bits';
 import { PatternPanel, change } from './pattern';
 import { freeze } from '../ops';
 import { scalePcs } from './play';
@@ -25,10 +25,10 @@ export function Edit() {
   if (!all.length) return <div class="view"><p class="empty" style={{ margin: '24px' }}>There is nothing to edit yet. Add a pattern in Arrange first.</p></div>;
   return (
     <div class="view">
-      <div class="bar-tools">
+      <Scroller class="bar-tools">
         <Select label="Pattern to edit" value={cur?.clip.id ?? ''} options={cur ? all : [['', 'Pick a pattern…'], ...all]} onChange={(v) => v && selectClip(v)} />
         {cur && <NoteTools />}
-      </div>
+      </Scroller>
       <div class="arrange">
         {cur ? <Roll key={cur.clip.id} /> : <p class="empty" style={{ margin: '24px', flex: 1, alignSelf: 'start' }}>Pick a pattern above to edit it.</p>}
         <aside class={`side inspector ${panel ? 'open' : ''}`} aria-label="Pattern settings">

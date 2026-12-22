@@ -1,5 +1,5 @@
 // The few things that differ between the browser and the Android app.
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { KeepAwake } from '@capacitor-community/keep-awake';
 
 export const isNative = Capacitor.isNativePlatform();
@@ -16,6 +16,17 @@ export async function keepAwake(on: boolean) {
     }
   } catch { /* not supported here */ }
 }
+
+export interface NowPlaying { playing: boolean; title: string; subtitle: string; position: number; duration: number; speed: number }
+export type MediaAction = 'play' | 'pause' | 'next' | 'previous' | 'seek';
+interface MediaControls {
+  update(o: NowPlaying): Promise<void>;
+  clear(): Promise<void>;
+}
+/** Lock screen, notification and headset buttons, in our own Android code (PlaybackService.java). It also keeps music going with the screen off. */
+const controls = isNative ? registerPlugin<MediaControls>('MediaControls') : null;
+export const showPlaying = (o: NowPlaying | null) => void (o ? controls?.update(o) : controls?.clear())?.catch(() => {});
+export const onMediaAction = (fn: (action: MediaAction, position: number) => void) => window.addEventListener('media-action', (e) => { const x = e as Event & { action: MediaAction; position: number }; fn(x.action, x.position); });
 
 /** Hand a file to the user: a download in the browser, the share sheet on Android. */
 export async function saveFile(name: string, data: string | Blob) {

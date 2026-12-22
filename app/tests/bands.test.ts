@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { compile, chordOf } from '../src/compile';
 import { barLen, meter, normalizeSong } from '../src/model';
-import { KEY_PLANS, FORMS, chorusBars, drawPiece, inKey, keyUp, makeBacking, moveText, readChords, rollPlan, type BackingPlan, type Piece } from '../src/bands';
+import { KEY_PLANS, FORMS, arrange, keyOf, newSection, redraw, roundBars, upgradePlan, works, drawPiece, inKey, keyUp, makeBacking, moveText, readChords, rollPlan, type BackingPlan, type Piece } from '../src/bands';
 import { GENRES } from '../src/genres';
 import { PROGRESSIONS, colorOf, makeChords, progressionText, type Color } from '../src/harmony';
 import { DRUM_STYLES, BASS_STYLES, COMP_RHYTHMS, drumLine, bassLine, compLine } from '../src/groove';
@@ -14,7 +14,7 @@ import table from '../src/sounds.json';
 const luck = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return ((seed >>> 8) & 0xffff) / 65536; };
 const plan: BackingPlan = {
   genre: 'jazz', feel: 'medium', key: 'Bb', scale: 'major', bpm: 140, swing: 0.3, meter: [4, 4], drums: { kit: 'drums', style: 'swing', seed: 0, busy: 1, fills: 4 }, bass: { instrument: 'bass', style: 'walking', seed: 0 },
-  parts: [{ instrument: 'piano', rhythm: 'jazz', voicing: 'rh', volume: 0.6, seed: 0 }], chords: 'Cm9 | F13 | Bbmaj9 | %', chordsB: '', form: 'A', times: 2, plan: 'stay', build: false,
+  parts: [{ instrument: 'piano', rhythm: 'jazz', voicing: 'rh', volume: 0.6, seed: 0 }], sections: [{ id: 'A', name: 'A', chords: 'Cm9 | F13 | Bbmaj9 | %' }], form: 'A', times: 2, plan: 'stay', build: false,
 };
 
 describe('genres', () => {
@@ -27,7 +27,7 @@ describe('genres', () => {
       for (const p of f.lineups.flat()) { const [i, r, v, vol] = p.split(' '); expect(sounds.has(i), p).toBe(true); expect(COMP_RHYTHMS, p).toHaveProperty(r); expect(['piano', 'rh', 'guitar', 'power', 'shell'], p).toContain(v); expect(+vol).toBeGreaterThan(0); }
       for (const c of f.chords) expect(PROGRESSIONS.some((x) => x.id === c), `${f.id} ${c}`).toBe(true);
       for (const m of f.modes) expect(SCALES, m).toHaveProperty(m);
-      for (const x of f.forms ?? []) expect(FORMS).toHaveProperty(x);
+      for (const x of f.forms ?? []) expect(FORMS).toContain(x);
     }
   });
   it('every feel gives playable tracks', () => {
@@ -36,12 +36,14 @@ describe('genres', () => {
       const p = rollPlan({ genre: g.id, feel: f.id }, luck(++n * 7919));
       const what = `${f.id} ${JSON.stringify(p)}`;
       const m = meter(...p.meter);
-      expect(readChords(p.chords, m).bad, what).toEqual([]);
-      if (p.chordsB) expect(readChords(p.chordsB, m).bad, what).toEqual([]);
+      for (const x of p.sections) expect(readChords(x.chords, m).bad, what).toEqual([]);
+      expect(works(p), what).toBe(true);
       const s = normalizeSong(JSON.parse(JSON.stringify(makeBacking(p))));
       const c = compile(s);
       expect(c.broken.size).toBe(0);
-      expect(c.bars.length).toBe(chorusBars(p) * p.times);
+      const intro = c.sections[1].bar;
+      expect([2, 4]).toContain(intro);
+      expect(c.bars.length).toBe(intro + roundBars(p) * p.times + 1);
       c.byTrack.forEach((t, k) => expect(t.length, `${s.tracks[k].name}: ${what}`).toBeGreaterThan(4));
       const bass = c.byTrack[1].map((x) => x.pitch);
       expect(Math.min(...bass), what).toBeGreaterThanOrEqual(27);
@@ -77,9 +79,9 @@ describe('plans', () => {
     expect(drums.drums).not.toEqual(p.drums);
     const key = drawPiece(p, 'key', luck(13));
     expect(key.key).not.toBe(p.key);
-    expect(inKey(key, p.key).chords.replace(/\s/g, '').length).toBeGreaterThan(0);
+    expect(inKey(key, p.key).sections[0].chords.length).toBeGreaterThan(0);
     const back = (t: string) => t.split(/[\s|]+/).filter(Boolean).map((x) => chordOf(x).rootPc);
-    expect(back(inKey(key, p.key).chords)).toEqual(back(p.chords));
+    expect(inKey(key, p.key).sections.map((x) => back(x.chords))).toEqual(p.sections.map((x) => back(x.chords)));
   });
   it('holds what you lock', () => {
     const p = rollPlan({ genre: 'blues' }, luck(21));
@@ -91,7 +93,7 @@ describe('plans', () => {
       if (hold.includes('bass')) expect(q.bass).toEqual(p.bass);
       if (hold.includes('parts')) expect(q.parts).toEqual(p.parts);
       if (hold.includes('feel')) expect(q.feel).toBe(p.feel);
-      if (hold.includes('chords')) expect(inKey(q, p.key).chords.split(/[\s|]+/).map((x) => chordOf(x).rootPc)).toEqual(p.chords.split(/[\s|]+/).map((x) => chordOf(x).rootPc));
+      if (hold.includes('chords')) expect(inKey(q, p.key).sections[0].chords.split(/[\s|]+/).map((x) => chordOf(x).rootPc)).toEqual(p.sections[0].chords.split(/[\s|]+/).map((x) => chordOf(x).rootPc));
       expect(compile(makeBacking(q)).broken.size).toBe(0);
     }
   });
@@ -104,11 +106,38 @@ describe('plans', () => {
     for (const p of Object.keys(KEY_PLANS)) expect(compile(makeBacking({ ...plan, plan: p })).broken.size).toBe(0);
   });
   it('plays a B part, and lets extras in later', () => {
-    const s = makeBacking({ ...plan, form: 'AABA', chordsB: 'Ebmaj7 | Ab7 | Dm7 | G7', build: true, parts: [...plan.parts, { instrument: 'vibes', rhythm: 'swells', voicing: 'rh', volume: 0.3, seed: 1 }] });
+    const s = makeBacking({ ...plan, form: 'AABA', sections: [...plan.sections, { id: 'B', name: 'B', chords: 'Ebmaj7 | Ab7 | Dm7 | G7' }], build: true, parts: [...plan.parts, { instrument: 'vibes', rhythm: 'swells', voicing: 'rh', volume: 0.3, seed: 1 }] });
     const c = compile(s);
     expect(c.sections.slice(0, 4).map((x) => x.name)).toEqual(['1: A1', '1: A2', '1: B', '1: A3']);
     expect(c.chords.find((x) => x.tick === c.sections[2].tick)!.sym).toBe('Ebmaj7');
     expect(c.byTrack[3][0].tick).toBe(c.sections[1].tick);
+  });
+  it('takes any order of sections, each in its own key', () => {
+    const p: BackingPlan = { ...plan, form: 'ABABCB', times: 2, sections: [...plan.sections, { id: 'B', name: 'Chorus', chords: 'Ebmaj7 | F7' }, { id: 'C', name: 'Bridge', chords: 'Dbmaj7 | Ab7 | Dbmaj7 | F7', up: 3 }, { id: 'D', name: 'Spare', chords: 'nonsense' }] };
+    expect(works(p)).toBe(true); // the spare section isn't played
+    const c = compile(makeBacking(p));
+    expect(c.sections.slice(0, 6).map((x) => x.name)).toEqual(['1: A1', '1: Chorus 1', '1: A2', '1: Chorus 2', '1: Bridge', '1: Chorus 3']);
+    expect(c.sections.slice(0, 7).map((x) => c.bars[x.bar].key)).toEqual(['Bb', 'Bb', 'Bb', 'Bb', 'Db', 'Bb', 'Bb']);
+    const up = inKey(p, 'C');
+    expect(up.sections[2].chords).toBe('Ebmaj7 | Bb7 | Ebmaj7 | G7');
+    expect(keyOf(up, up.sections[2]).key).toBe('Eb');
+    const round = compile(makeBacking({ ...p, plan: 'fourth' }));
+    expect(round.bars[round.sections[6 + 4].bar].key).toBe('F#');
+  });
+  it('writes the sections an order needs, and only redraws the one you ask for', () => {
+    const p = arrange(rollPlan({ genre: 'jfusion', feel: 'sunny' }, luck(3)), 'AABACA', luck(4));
+    expect(p.sections.map((x) => x.id)).toEqual(expect.arrayContaining(['A', 'B', 'C']));
+    expect(works(p)).toBe(true);
+    const q = redraw(p, 'C', luck(5));
+    expect(q.sections.filter((x) => x.id !== 'C')).toEqual(p.sections.filter((x) => x.id !== 'C'));
+    expect(q.sections.find((x) => x.id === 'C')!.chords).not.toBe(p.sections.find((x) => x.id === 'C')!.chords);
+    expect(newSection(p, undefined, luck(6)).id).toBe('D');
+  });
+  it('still reads plans from before sections', () => {
+    const { sections, ...old } = plan;
+    const p = upgradePlan({ ...old, form: 'AAB', chords: 'C | F', chordsB: 'Am | G' })!;
+    expect(p.sections.map((x) => x.chords)).toEqual(['C | F', 'Am | G']);
+    expect(works(p)).toBe(true);
   });
   it('moves typed chords to another key', () => {
     expect(moveText('Dm7 G7 | Cmaj7 | %', 5, { key: 'F', scale: 'major' })).toBe('Gm7 C7 | Fmaj7 | %');
@@ -177,7 +206,7 @@ describe('grooves', () => {
 
 it('power chords and small voicings suit the instrument', () => {
   for (const chords of ['E5'.slice(0, 1) + 'm | G | A | B7', 'C#m7b5 | F#7 | Bm9 | D13']) for (const voicing of ['power', 'shell'] as const) {
-    const c = compile(makeBacking({ ...plan, chords, parts: [{ ...plan.parts[0], instrument: 'driveGuitar', rhythm: 'sustain', voicing }] }));
+    const c = compile(makeBacking({ ...plan, sections: [{ id: 'A', name: 'A', chords }], parts: [{ ...plan.parts[0], instrument: 'driveGuitar', rhythm: 'sustain', voicing }] }));
     const hits = new Map<number, typeof c.notes>();
     for (const n of c.byTrack[2]) hits.set(Math.floor(n.tick / 1920), [...(hits.get(Math.floor(n.tick / 1920)) ?? []), n]);
     for (const h of hits.values()) {

@@ -55,14 +55,16 @@ class SampleSet {
   }
 
   /** The right recording for a velocity, taking turns between takes. */
-  pick(pitch: number | string, vel: number): Take | null {
+  pick(pitch: number | string, vel: number, wander = false): Take | null {
     const have = this.takes.filter((t) => t.buf && (typeof pitch === 'number' || t.row[0] === pitch));
     if (!have.length) return null;
     // The softest layer that reaches this velocity. Layers may be recorded on different notes.
     const layer = have.reduce((m, t) => (t.row[1] >= vel ? Math.min(m, t.row[1]) : m), 999);
     const top = have.reduce((m, t) => Math.max(m, t.row[1]), 0);
     const list = have.filter((t) => t.row[1] === (layer === 999 ? top : layer));
-    const takes = typeof pitch === 'string' ? list : nearest(list, pitch);
+    let takes = typeof pitch === 'string' ? list : nearest(list, pitch);
+    // One recording per note sounds like a machine when it repeats, so take turns with the one next to it.
+    if (wander && takes.length === 1 && typeof pitch === 'number') takes = [...takes, ...nearest(list.filter((t) => t !== takes[0]), pitch).filter((t) => Math.abs((t.row[0] as number) - pitch) <= 2)];
     return takes[this.turn++ % takes.length];
   }
 }
@@ -82,22 +84,46 @@ export function samples(id: string) {
 /** Louder playing is louder, on top of the change in tone the recordings bring. */
 const loud = (vel: number) => (Math.max(1, vel) / 100) ** 1.5;
 
-export function playNote(set: string, pitch: number, time: number, dur: number, vel: number, dest: AudioNode, gain: number, release: number) {
-  const t = samples(set).pick(pitch, vel);
+/** Gives back a way to let go of the note sooner. */
+export function playNote(set: string, pitch: number, time: number, dur: number, vel: number, dest: AudioNode, gain: number, release: number, guitar = false, slur = false, loose = 0.06, palm = false): ((at: number) => void) | void {
+  const t = samples(set).pick(pitch, vel, guitar);
   if (!t) return;
   const ctx = dest.context;
   const src = ctx.createBufferSource();
   src.buffer = t.buf;
-  src.playbackRate.value = 2 ** ((pitch - (t.row[0] as number) - (t.row[3] ?? 0)) / 12);
+  src.playbackRate.value = 2 ** ((pitch - (t.row[0] as number) - (t.row[3] ?? 0) + (guitar ? (Math.random() - 0.5) * loose : 0)) / 12); // no two strums are quite in tune
   if (t.b) Object.assign(src, { loop: true, loopStart: t.a, loopEnd: t.b });
   const g = ctx.createGain();
-  g.gain.value = gain * loud(vel);
+  const full = gain * loud(vel);
+  // Joined to the note before: no new tongue or bow stroke, so come in after it, as the other one fades.
+  if (slur && t.b) { g.gain.setValueAtTime(0, time); g.gain.linearRampToValueAtTime(full, time + 0.04); }
+  else g.gain.value = full;
   const end = time + Math.max(0.04, dur);
   g.gain.setTargetAtTime(0, end, release / 3);
-  src.connect(g).connect(dest);
-  src.start(time);
+  if (palm) { // the palm takes the top off, and the amp turns what is left into a thump
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 650;
+    f.Q.value = -3;
+    g.gain.value *= 1.4;
+    src.connect(f).connect(g).connect(dest);
+  } else if (guitar && vel < 78) { // a light touch is duller, and there is only one recording of each note
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 900 * 2 ** (vel / 24);
+    f.Q.value = -3;
+    src.connect(f).connect(g).connect(dest);
+  } else src.connect(g).connect(dest);
+  src.start(time, slur && t.b ? 0.12 : 0);
   src.stop(end + release * 2);
-  src.onended = () => g.disconnect();
+  let over = false;
+  src.onended = () => { over = true; g.disconnect(); };
+  return (at) => {
+    if (over) return;
+    g.gain.cancelScheduledValues(at);
+    g.gain.setTargetAtTime(0, at, release / 3);
+    src.stop(at + release * 2);
+  };
 }
 
 // Closing the hi-hat stops an open one ringing.

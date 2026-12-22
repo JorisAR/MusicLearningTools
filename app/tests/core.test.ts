@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { compile, chordAt, tabFor, detectSpans, buildBars } from '../src/compile';
 import { newSong, newTrack, meter, normalizeSong, type Song } from '../src/model';
 import { barHits, accentsOf, type Layer } from '../src/metro';
-import { midiToSong, findKey } from '../src/import';
+import { midiToSong, findKey } from '../src/import/midi';
 import { LIBRARY } from '../src/library';
 
 const B = 1920;

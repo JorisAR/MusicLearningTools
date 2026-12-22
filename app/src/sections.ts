@@ -2,7 +2,7 @@
 // and the song is put back together. Clips that cross a section are cut and rejoined on the way.
 import { transposeSymbol } from '@engine/lib/chords.js';
 import { pitchClass } from '@engine/lib/theory.js';
-import { buildBars, prefersFlats } from './compile';
+import { buildBars, chordOf, prefersFlats } from './compile';
 import { barLen, meter as makeMeter, newId, unitLen, type Meter, type Pattern, type Song } from './model';
 
 export interface Key { key: string; scale: string }
@@ -157,7 +157,7 @@ export function setKey(s: Song, sl: Slice, key: Key, move: boolean) {
 /** Transpose a pattern in place. Followers and beats have nothing of their own to move. */
 export function shiftPattern(p: Pattern, by: number, key: Key): boolean {
   if (p.type === 'notes') for (const n of p.notes) n.pitch = Math.max(0, Math.min(127, n.pitch + by));
-  else if (p.type === 'chords') for (const c of p.chords) c.sym = transposeSymbol(c.sym, by, prefersFlats(key));
+  else if (p.type === 'chords') for (const c of p.chords) if (chordOf(c.sym)) c.sym = transposeSymbol(c.sym, by, prefersFlats(key));
   else return false;
   return true;
 }

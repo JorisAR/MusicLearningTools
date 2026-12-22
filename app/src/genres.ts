@@ -19,7 +19,8 @@ export interface Feel {
   modes: string[]; // scales to write new chords in
   color: Color;
   made?: number; // how often chords are written fresh, 0–1
-  forms?: string[]; // sections of one chorus, A and B
+  forms?: string[]; // sections of one round: A, B and C, the bridge
+  lift?: number[]; // semitones up that a B part or bridge likes to go
   busy?: number[];
 }
 export interface Genre { id: string; label: string; about: string; keys: string; feels: Feel[] }
@@ -76,7 +77,7 @@ export const GENRES: Genre[] = [
       { id: 'pianopop', label: 'Piano pop', bpm: [84, 126], drums: ['rock', 'popballad', 'motown'], bass: ['fingerBass roots', 'fingerBass drive', 'fingerBass motown'], chords: ['pop', 'sixfour', 'fifties', 'royal', 'four4', 'canon', 'minorfour'], modes: ['major'], color: 'add', made: 0.45, forms: ['A', 'AABB', 'AB'],
         lineups: [['piano eighths rh .45', 'strings sustain rh .22'], ['piano made rh .5', 'cleanGuitar chop shell .3'], ['piano beats piano .45', 'steel strum guitar .3']] },
       { id: 'acoustic', label: 'Acoustic', bpm: [76, 124], swing: [0, 0.1], drums: ['popballad', 'train', 'country', 'rock'], bass: ['bass roots', 'fingerBass root5', 'bass twobeat'], chords: ['pop', 'four4', 'canon', 'fifties', 'minorfour', 'sixfour', 'folk'], modes: ['major', 'mixolydian'], color: 'add', made: 0.45, forms: ['A', 'AABB', 'AB'],
-        lineups: [['steel strum guitar .5'], ['steel strum16 guitar .45', 'piano ballad rh .32'], ['nylon arpMade guitar .6', 'strings swells rh .22'], ['steel arpMade guitar .55', 'steel strum guitar .3']] },
+        lineups: [['steel strum guitar .5'], ['steel slap guitar .45', 'piano ballad rh .32'], ['nylon arpMade guitar .6', 'strings swells rh .22'], ['steel arpMade guitar .55', 'steel strum guitar .3']] },
       { id: 'synthpop', label: 'Synth pop', bpm: [102, 128], kit: ['drumsElectro'], drums: ['synthwave', 'disco', 'house'], bass: ['synthBass octaves8', 'synthBass drive', 'synthBass offbeats'], chords: ['sixfour', 'royal', 'minorpop', 'pop', 'dreamy'], modes: ['major', 'minor'], color: 'add', made: 0.5, forms: ['A', 'AB', 'AABB'],
         lineups: [['epiano2 made rh .45', 'synthLead arpMade rh .16'], ['pad sustain piano .4', 'epiano2 arpMade rh .4'], ['synthLead house rh .18', 'pad sustain rh .32']] },
       { id: 'dance', label: 'Dance pop', bpm: [112, 128], kit: ['drums', 'drumsElectro'], drums: ['disco', 'house'], bass: ['fingerBass octaves8', 'synthBass riff16', 'fingerBass funk'], chords: ['sixfour', 'minorpop', 'royal', 'disco4', 'andalusian'], modes: ['minor', 'major'], color: 'seventh', made: 0.45, forms: ['A', 'AB'],
@@ -89,7 +90,7 @@ export const GENRES: Genre[] = [
     id: 'funk', label: 'Funk', about: 'One-chord grooves, clav, New Orleans, afrobeat', keys: 'E D A G C F Bb Eb',
     feels: [
       { id: 'tight', label: 'Tight funk', bpm: [94, 116], drums: ['funk'], bass: ['fingerBass funk', 'fingerBass riff16', 'slapBass funk'], chords: ['one7', 'one', 'dorian', 'funkblues', 'halfup'], modes: ['mixolydian', 'dorian'], color: 'ninth', made: 0.4, forms: ['A', 'AAB', 'AB'], busy: [1, 1, 2],
-        lineups: [['cleanGuitar funk shell .45', 'brass stabs rh .3'], ['cleanGuitar made shell .45', 'muteGuitar funk shell .4'], ['clav clav shell .42', 'cleanGuitar upstroke shell .36'], ['organ stabs rh .38', 'cleanGuitar funk shell .42']] },
+        lineups: [['cleanGuitar funk shell .45', 'brass stabs rh .3'], ['cleanGuitar scratch shell .45', 'muteGuitar funk shell .4'], ['clav clav shell .42', 'cleanGuitar upstroke shell .36'], ['organ stabs rh .38', 'cleanGuitar funk shell .42']] },
       { id: 'clavjam', label: 'Clav jam', bpm: [84, 106], drums: ['funk', 'soul', 'hiphop'], bass: ['fingerBass riff16', 'synthBass funk', 'fingerBass funk'], chords: ['one', 'dorian', 'dorianup', 'one7'], modes: ['dorian', 'minor'], color: 'ninth', made: 0.4, forms: ['A', 'AAB'],
         lineups: [['clav clav rh .42', 'epiano sustain rh .34'], ['clav made shell .44', 'organ sustain rh .24'], ['clav clav shell .42', 'muteGuitar made shell .4']] },
       { id: 'discofunk', label: 'Disco funk', bpm: [106, 124], drums: ['disco'], bass: ['fingerBass octaves8', 'slapBass riff16', 'fingerBass funk'], chords: ['disco4', 'dorian', 'neosoul', 'minorpop', 'gtr251'], modes: ['minor', 'dorian', 'major'], color: 'ninth', made: 0.45, forms: ['A', 'AB', 'AABB'],
@@ -172,11 +173,11 @@ export const GENRES: Genre[] = [
     id: 'country', label: 'Country and folk', about: 'Train beats, honky-tonk, bluegrass, folk', keys: 'G D A C E F',
     feels: [
       { id: 'train', label: 'Train beat', bpm: [96, 132], drums: ['train'], bass: ['bass twobeat', 'fingerBass twobeat'], chords: ['one45', 'four4', 'folk', 'countryturn', 'mixo'], modes: ['major', 'mixolydian'], color: 'triad', made: 0.45, forms: ['A', 'AABA', 'AB'],
-        lineups: [['steel strum guitar .45', 'cleanGuitar arpMade shell .36'], ['muteGuitar arpMade power .45', 'steel strum guitar .38'], ['steel strum guitar .45', 'piano stabs rh .34']] },
+        lineups: [['steel boomchuck guitar .45', 'cleanGuitar arpMade shell .36'], ['muteGuitar arpMade power .45', 'steel boomchuck guitar .38'], ['steel boomchuck guitar .45', 'piano stabs rh .34']] },
       { id: 'honky', label: 'Honky-tonk', bpm: [104, 148], swing: [0.2, 0.33], drums: ['country', 'shuffle'], bass: ['bass twobeat', 'bass walking'], chords: ['one45', 'countryturn', 'fifties', 'folk', 'sixes'], modes: ['major'], color: 'triad', made: 0.4, forms: ['A', 'AABA', 'AB'],
-        lineups: [['piano stabs rh .48', 'steel chop guitar .42'], ['cleanGuitar chop shell .44', 'piano made rh .4'], ['steel chop guitar .45', 'violin swells shell .16']] },
+        lineups: [['piano stabs rh .48', 'steel boomchuck guitar .42'], ['cleanGuitar chop shell .44', 'piano made rh .4'], ['steel chop guitar .45', 'violin swells shell .16']] },
       { id: 'bluegrass', label: 'Bluegrass', bpm: [96, 138], drums: ['train', 'country'], bass: ['bass twobeat'], chords: ['one45', 'folk', 'mixo', 'four4'], modes: ['major', 'mixolydian'], color: 'triad', made: 0.4, forms: ['AABB', 'A', 'AB'],
-        lineups: [['banjo arpMade guitar .5', 'steel strum guitar .4'], ['banjo arpUpDown guitar .46', 'steel chop guitar .42'], ['steel strum16 guitar .42', 'violin swells shell .16']] },
+        lineups: [['banjo arpMade guitar .5', 'steel boomchuck guitar .4'], ['banjo arpUpDown guitar .46', 'steel boomchuck guitar .42'], ['steel strum16 guitar .42', 'violin swells shell .16']] },
       { id: 'cwaltz', label: 'Country waltz', meter: [[3, 4]], bpm: [92, 146], drums: ['country', 'popballad'], bass: ['bass root5', 'bass roots'], chords: ['one45', 'fifties', 'countryturn', 'folk', 'canon'], modes: ['major'], color: 'triad', made: 0.4, forms: ['A', 'AABA', 'AB'],
         lineups: [['steel beats guitar .45', 'violin swells shell .16'], ['steel arpUpDown guitar .5', 'accordion swells rh .22'], ['piano beats rh .44', 'steel arpMade guitar .38']] },
       { id: 'folk', label: 'Fingerpicked folk', bpm: [72, 112], drums: ['popballad', 'country', 'train'], bass: ['bass roots', 'bass twobeat'], chords: ['folk', 'four4', 'canon', 'andalusian', 'minorpop', 'dreamy'], modes: ['major', 'minor', 'dorian'], color: 'add', made: 0.5, forms: ['A', 'AB', 'AABB'],
@@ -184,18 +185,39 @@ export const GENRES: Genre[] = [
     ],
   },
   {
-    id: 'fusion', label: 'Fusion and prog', about: 'Odd meters, sixteenths, vamps', keys: 'E D A C G F# Bb',
+    id: 'jfusion', label: 'Jazz fusion', about: 'Bright Japanese fusion, high-speed fusion, open skies, kart races', keys: 'E A D G C F Bb Eb Ab B',
+    feels: [
+      { id: 'sunny', label: 'Bright Japanese fusion', bpm: [118, 146], drums: ['citysixteens', 'citysixteens', 'racing'], bass: ['slapBass slappop', 'fingerBass pushing', 'slapBass pushing', 'fingerBass octaves8'], chords: ['sunny', 'sunny', 'royal', 'liftoff', 'climbing', 'horizon', 'gtr251'], modes: ['major', 'major', 'lydian'], color: 'ninth', made: 0.25, forms: ['ABC', 'AABC', 'ABABCB', 'AB'], lift: [3, 8, 1, 5], busy: [1, 1, 2],
+        lineups: [['epiano2 pushes rh .46', 'cleanGuitar funk shell .32', 'brass hits rh .24'], ['epiano2 made piano .46', 'synthLead swells shell .1', 'cleanGuitar arpMade shell .3'], ['piano pushes rh .46', 'cleanGuitar funk shell .32', 'pad sustain rh .16'], ['cleanGuitar strum16 shell .4', 'epiano2 sustain rh .32', 'brass hits rh .22']] },
+      { id: 'highspeed', label: 'High-speed fusion', bpm: [138, 172], drums: ['racing', 'fusion', 'citysixteens'], bass: ['fingerBass riff16', 'slapBass slappop', 'fingerBass pushing'], chords: ['chase', 'nightdrive', 'dorianup', 'minorrock', 'halfup'], modes: ['minor', 'dorian', 'dorian'], color: 'ninth', made: 0.55, forms: ['ABC', 'AABC', 'ABABCB', 'AAB'], lift: [3, 1, 2, 5], busy: [2, 2, 1],
+        lineups: [['driveGuitar made shell .36', 'epiano2 pushes rh .4', 'brass hits rh .22'], ['crunchGuitar made power .4', 'organ sustain rh .26', 'synthLead arpMade shell .1'], ['epiano pushes rh .5', 'driveGuitar hits power .34', 'brass hits shell .22'], ['piano made rh .46', 'crunchGuitar chug power .34']] },
+      { id: 'nightdrive', label: 'Night drive', bpm: [98, 120], drums: ['citysixteens', 'disco', 'funk'], bass: ['slapBass pushing', 'fingerBass octaves8', 'fingerBass pushing', 'slapBass slappop'], chords: ['citynight', 'citynight', 'nightdrive', 'sunny', 'chrommed', 'chase'], modes: ['major', 'minor'], color: 'ninth', made: 0.25, forms: ['AB', 'ABC', 'ABABCB', 'AABC'], lift: [1, 3, 2],
+        lineups: [['epiano soul piano .5', 'cleanGuitar funk shell .34', 'strings swells rh .18'], ['epiano2 pushes rh .46', 'cleanGuitar strum16 shell .34', 'brass hits rh .2'], ['epiano charleston rh .52', 'muteGuitar arpMade shell .36', 'pad sustain rh .16']] },
+      { id: 'openroad', label: 'Open skies', bpm: [126, 168], drums: ['openride', 'openride', 'samba'], bass: ['fingerBass open', 'bass open', 'fingerBass samba'], chords: ['horizon', 'pedal', 'liftoff', 'lydian', 'descend', 'maiden'], modes: ['major', 'lydian', 'major'], color: 'ninth', made: 0.45, forms: ['AAB', 'AABC', 'AABACA', 'ABC'], lift: [3, 8, 10, 5], busy: [1, 1, 0],
+        lineups: [['piano floating piano .5', 'steel strum guitar .36', 'choir swells rh .16'], ['jazzGuitar floating shell .54', 'piano arpMade rh .36', 'pad sustain rh .2'], ['steel strum16 guitar .44', 'piano floating rh .44', 'pad sustain rh .18'], ['piano floating rh .5', 'strings sustain rh .16', 'jazzGuitar arpMade shell .36']] },
+      { id: 'openwaltz', label: 'Open skies in 3 and 6', meter: [[3, 4], [6, 8], [6, 4]], bpm: [132, 172], drums: ['openride'], bass: ['fingerBass open', 'bass open', 'bass root5'], chords: ['horizon', 'pedal', 'liftoff', 'lydian', 'dreamy'], modes: ['major', 'lydian'], color: 'ninth', made: 0.5, forms: ['AAB', 'AABC', 'ABC'], lift: [3, 8, 5],
+        lineups: [['piano floating piano .5', 'nylon arpMade guitar .5'], ['jazzGuitar floating shell .54', 'choir swells rh .16'], ['steel arpMade guitar .48', 'piano floating rh .42', 'pad sustain rh .16']] },
+      { id: 'kart', label: 'Kart race', bpm: [148, 182], drums: ['racing', 'racing', 'citysixteens'], bass: ['slapBass slappop', 'slapBass octaves8', 'fingerBass pushing', 'slapBass riff8'], chords: ['homestretch', 'homestretch', 'sunny', 'mixo', 'liftoff', 'royal'], modes: ['major', 'mixolydian', 'major'], color: 'seventh', made: 0.2, forms: ['ABC', 'ABABCB', 'AABC', 'AABB'], lift: [1, 2, 3, 5], busy: [2, 1, 2],
+        lineups: [['organ pushes rh .34', 'brass hits rh .28', 'cleanGuitar funk shell .32'], ['piano pushes rh .46', 'brass hits rh .28', 'crunchGuitar eighths power .3'], ['epiano2 made rh .46', 'synthLead arpMade shell .11', 'brass hits rh .26'], ['clav clav rh .4', 'brass hits rh .28', 'organ sustain rh .24']] },
+      { id: 'kartbeach', label: 'Kart race by the sea', bpm: [122, 156], drums: ['samba', 'salsa', 'racing', 'ska'], bass: ['fingerBass samba', 'slapBass tumbao', 'fingerBass pushing'], chords: ['sunny', 'royal', 'homestretch', 'one45', 'dreamy', 'four4'], modes: ['major', 'mixolydian'], color: 'seventh', made: 0.35, forms: ['AB', 'ABC', 'AABC', 'ABABCB'], lift: [2, 5, 3], busy: [1, 2],
+        lineups: [['marimba made rh .5', 'steel slap guitar .38', 'brass hits rh .22'], ['piano montuno rh .44', 'brass hits rh .26', 'marimba arpMade rh .34'], ['steel upstroke guitar .44', 'organ bubble rh .3', 'marimba arpMade rh .36'], ['accordion pushes rh .32', 'steel strum guitar .4']] },
+      { id: 'kartnight', label: 'Kart race at midnight', bpm: [136, 170], kit: ['drums', 'drumsElectro'], drums: ['racing', 'dnb', 'house'], bass: ['synthBass riff16', 'slapBass slappop', 'synthBass octaves8'], chords: ['chase', 'minorpop', 'nightdrive', 'powerfour', 'epic'], modes: ['minor', 'dorian'], color: 'seventh', made: 0.45, forms: ['ABC', 'ABABCB', 'AABC'], lift: [3, 1, 2], busy: [1, 2],
+        lineups: [['epiano2 pushes rh .46', 'synthLead arpMade shell .12', 'pad sustain rh .18'], ['organ pushes rh .32', 'driveGuitar hits power .34', 'synthLead arpUpDown shell .1'], ['piano house rh .44', 'pad sustain rh .2', 'brass hits rh .22']] },
+      { id: 'sixteen', label: 'Sixteenth fusion', bpm: [96, 124], drums: ['fusion', 'funk'], bass: ['slapBass riff16', 'fingerBass funk', 'fingerBass riff16'], chords: ['dorianup', 'one7', 'chrommed', 'lydian', 'giant', 'halfup'], modes: ['dorian', 'lydian', 'mixolydian'], color: 'ninth', made: 0.6, forms: ['A', 'AB', 'AABB'], busy: [1, 2],
+        lineups: [['epiano made piano .56', 'cleanGuitar funk shell .32'], ['epiano2 clav rh .46', 'synthLead swells shell .12'], ['crunchGuitar made shell .4', 'epiano soul rh .44']] },
+      { id: 'latinfusion', label: 'Latin fusion', bpm: [104, 132], drums: ['samba', 'salsa', 'fusion'], bass: ['fingerBass samba', 'slapBass tumbao', 'fingerBass tumbao'], chords: ['dorianup', 'dorian', 'andalusian', 'minor251', 'chrommed'], modes: ['minor', 'dorian'], color: 'ninth', made: 0.5, forms: ['A', 'AB', 'AAB'],
+        lineups: [['epiano montuno rh .5', 'cleanGuitar arpMade shell .3'], ['piano montuno rh .46', 'pad sustain rh .2'], ['nylon made guitar .68', 'epiano2 sustain rh .3']] },
+    ],
+  },
+  {
+    id: 'fusion', label: 'Prog and odd meters', about: 'Sevens, fives and longer', keys: 'E D A C G F# Bb',
     feels: [
       { id: 'seven', label: 'Fusion in 7', meter: [[7, 8], [7, 4]], bpm: [116, 164], drums: ['fusion', 'rock', 'funk'], bass: ['fingerBass synco', 'fingerBass riff8', 'fingerBass vamp'], chords: ['one', 'dorian', 'minorrock', 'lydian', 'dorianup', 'minorfour2'], modes: ['dorian', 'lydian', 'minor'], color: 'ninth', made: 0.5, forms: ['A', 'AB', 'AAB'],
         lineups: [['epiano charleston piano .58', 'cleanGuitar arpMade shell .34'], ['crunchGuitar made shell .42', 'epiano sustain rh .36'], ['cleanGuitar arpUpDown guitar .42', 'synthLead swells shell .12']] },
-      { id: 'sixteen', label: 'Sixteenth fusion', bpm: [96, 124], drums: ['fusion', 'funk'], bass: ['slapBass riff16', 'fingerBass funk', 'fingerBass riff16'], chords: ['dorianup', 'one7', 'chrommed', 'lydian', 'giant', 'halfup'], modes: ['dorian', 'lydian', 'mixolydian'], color: 'ninth', made: 0.6, forms: ['A', 'AB', 'AABB'], busy: [1, 2],
-        lineups: [['epiano made piano .56', 'cleanGuitar funk shell .32'], ['epiano2 clav rh .46', 'synthLead swells shell .12'], ['crunchGuitar made shell .4', 'epiano soul rh .44']] },
       { id: 'fivefour', label: 'Prog in 5', meter: [[5, 4], [5, 8], [10, 8]], bpm: [104, 156], drums: ['rock', 'fusion', 'halftime'], bass: ['fingerBass riff8', 'fingerBass synco', 'fingerBass drive'], chords: ['minorrock', 'epic', 'lydian', 'one', 'phrygianrock'], modes: ['minor', 'dorian', 'lydian'], color: 'add', made: 0.55, forms: ['A', 'AB', 'AAB'],
         lineups: [['crunchGuitar made power .44', 'organ sustain rh .28'], ['cleanGuitar arpMade guitar .44', 'driveGuitar power power .3'], ['epiano arpMade rh .5', 'strings sustain rh .22']] },
       { id: 'odd', label: 'Long odd meters', meter: [[9, 8], [11, 8], [13, 8], [15, 8]], bpm: [132, 188], drums: ['fusion', 'rock', 'afrobeat'], bass: ['fingerBass synco', 'fingerBass roots', 'fingerBass riff8'], chords: ['one', 'two', 'lydian', 'dorian', 'phrygianrock'], modes: ['dorian', 'minor', 'phrygian', 'lydian'], color: 'add', made: 0.5, forms: ['A', 'AB'],
         lineups: [['cleanGuitar arpMade guitar .44', 'epiano charleston rh .42'], ['crunchGuitar beats power .44', 'cleanGuitar arpUpDown shell .34'], ['marimba arpMade rh .55', 'pad sustain rh .24']] },
-      { id: 'latinfusion', label: 'Latin fusion', bpm: [104, 132], drums: ['samba', 'salsa', 'fusion'], bass: ['fingerBass samba', 'slapBass tumbao', 'fingerBass tumbao'], chords: ['dorianup', 'dorian', 'andalusian', 'minor251', 'chrommed'], modes: ['minor', 'dorian'], color: 'ninth', made: 0.5, forms: ['A', 'AB', 'AAB'],
-        lineups: [['epiano montuno rh .5', 'cleanGuitar arpMade shell .3'], ['piano montuno rh .46', 'pad sustain rh .2'], ['nylon made guitar .68', 'epiano2 sustain rh .3']] },
     ],
   },
   {
@@ -244,7 +266,7 @@ export const SOUND: Record<string, Partial<Record<Family, string[]>>> = {
   rock: { heavy: ['rock', 'wall'], clean: ['jangle', 'eighties', 'dream'], organ: ['rockorgan'], synth: ['bigsynth'], drums: ['bigroom', 'bigroom', 'arena'], bass: ['growl', 'punch'] },
   classic: { heavy: ['rock', 'rock', 'fuzz'], drums: ['bigroom'] },
   hard: { heavy: ['wall', 'wall', 'rock'], bass: ['growl', 'grind'], drums: ['arena', 'bigroom'] },
-  indie: { heavy: ['rock', 'fuzz', 'jangle'], clean: ['jangle', 'dream', 'eighties'] },
+  indie: { heavy: ['rock', 'fuzz', 'blues'], clean: ['jangle', 'dream', 'eighties'] },
   punk: { heavy: ['punk'], bass: ['growl', 'grind'], drums: ['bigroom', 'crushed'] },
   metal: { heavy: ['metal'], bass: ['grind'], drums: ['arena', 'bigroom'] },
   anthem: { heavy: ['wall', 'rock'], clean: ['dream', 'eighties'], drums: ['arena', 'gated'] },
@@ -258,7 +280,10 @@ export const SOUND: Record<string, Partial<Record<Family, string[]>>> = {
   latin: { keys: ['', 'swirl'], organ: ['rotary'] },
   reggae: { heavy: ['blues'], clean: ['surf', 'dub', ''], keys: ['dub', ''], organ: ['rotary', 'dub'], drums: ['', 'dubkit'], bass: ['punch'] },
   dub: { clean: ['dub'], keys: ['dub'], organ: ['dub'], drums: ['dubkit'] },
-  country: { heavy: ['slap', 'blues'], clean: ['slap', 'slap', 'surf'], organ: ['rotary'], drums: ['', 'bigroom'] },
+  country: { heavy: ['blues', 'rock'], clean: ['slap', 'slap', 'surf'], organ: ['rotary'], drums: ['', 'bigroom'] },
+  jfusion: { heavy: ['solo', 'rock'], clean: ['eighties', 'eighties', 'phase'], keys: ['bigsynth', 'swirl', ''], organ: ['rockorgan', 'rotary'], synth: ['bigsynth'], drums: ['bigroom', 'gated', ''], bass: ['punch'] },
+  openroad: { clean: ['dream', 'eighties'], synth: ['space', 'bigsynth'], drums: ['', 'bigroom'], bass: ['punch', ''] },
+  openwaltz: { clean: ['dream'], synth: ['space'], drums: ['', 'bigroom'], bass: [''] },
   fusion: { heavy: ['solo', 'rock'], clean: ['eighties', 'phase', 'dream'], keys: ['swirl', 'bigsynth'], organ: ['rockorgan'], synth: ['bigsynth'], drums: ['bigroom'], bass: ['punch', 'rubber'] },
   hiphop: { clean: ['phase', 'dream', ''], keys: ['pulse', 'swirl', ''], synth: ['space', 'bigsynth'], drums: ['crushed', ''], bass: ['punch'] },
   electronic: { heavy: ['wall'], clean: ['eighties', 'dream'], keys: ['bigsynth', 'swirl'], organ: ['bigsynth'], synth: ['bigsynth', 'space'], bass: ['punch'] },

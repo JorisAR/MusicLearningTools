@@ -78,3 +78,12 @@ test('progression planner keeps the hand close and respects locks', () => {
   const locked = planProgression(cands, { locks: new Map([[1, lockKey]]) });
   assert.equal(locked.path[1].key, lockKey);
 });
+
+test('E5 is a power chord: a root and a fifth', () => {
+  const c = parseChord('E5');
+  assert.equal(c.symbol, 'E5');
+  assert.deepEqual(c.tones.map((t) => t.name), ['E', 'B']);
+  assert.equal(parseChord('Bb5/F').bass, 'F');
+  assert.equal(parseChord('C75'), null);
+  assert.ok(findVoicings(c).length);
+});

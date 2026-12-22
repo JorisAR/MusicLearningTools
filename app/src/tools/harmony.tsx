@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { keysWith, moveChord, moveScale, relatedChords, relatedScales, sameNotes, type ScaleRef } from '../related';
 import { Dice, Field, IconButton, Seg, Select, TextInput, Toggle } from '../ui/bits';
-import { Keys, Neck } from '../ui/instruments';
+import { FRETS, Keys, Neck } from '../ui/instruments';
 import { hear } from '../views/pattern';
 import { nowChord, nowBar, song, tick, edit, currentClip, selectClip, pref, say } from '../state';
 import { chordOf, detect, guitarOptions, prefersFlats } from '../compile';
@@ -13,7 +13,7 @@ import { findVoicings, noteNameFor } from '@engine/lib/chords.js';
 import { chordScale } from '@engine/lib/chordscale.js';
 import { pianoVoicing } from '@engine/lib/piano.js';
 import { SCALES, SCALE_GROUPS, KEYS, spellScale, pitchClass, pretty } from '@engine/lib/theory.js';
-import { allShapeInstances, inInstance, shapeLabel } from '@engine/lib/guitar.js';
+import { allShapeInstances, inInstance, perString, shapeLabel } from '@engine/lib/guitar.js';
 
 const lastChord = pref('chord', 'Cmaj9');
 
@@ -153,11 +153,17 @@ function insert(sym: string) {
 
 const key = pref('scaleKey', 'A');
 const scale = pref('scaleId', 'minorPentatonic');
+const layout = pref<'shapes' | 'per' | 'string'>('scaleLayout', 'shapes');
 const labels = pref<'notes' | 'steps'>('scaleLabels', 'steps');
 
+const OPEN = [40, 45, 50, 55, 59, 64];
+let timers: number[] = [];
 export function Scales({ inSong }: { inSong?: boolean }) {
   const [follow, setFollow] = useState(!!inSong);
   const [shape, setShape] = useState('all');
+  const [start, setStart] = useState(0); // the scale step a per-string shape starts on
+  const [string, setString] = useState(0);
+  const [arp, setArp] = useState(false);
   const now = nowChord.value;
   const from = follow && now?.scale ? now.scale : null;
   const root: string = from ? from.root : key.value;
@@ -167,6 +173,18 @@ export function Scales({ inSong }: { inSong?: boolean }) {
   const rootPc = pitchClass(root);
   const shapes: any[] = allShapeInstances(rootPc, sc.family, 15);
   const chosen = shapes.filter((x) => x.id === shape);
+  // Two on each string for pentatonics, which gives the usual boxes. Three for everything else.
+  const count = sc.intervals.length < 6 ? 2 : 3;
+  const step = start % sc.intervals.length;
+  const run: { s: number; f: number; midi: number }[] = layout.value === 'per' ? perString(rootPc, sc.intervals, step, count) : [];
+  const cells = new Set(run.map((n) => `${n.s}:${n.f}`));
+  const low = rootPc + 12 * Math.ceil((OPEN[string] - rootPc) / 12); // the first root on the string
+  const lit = (s: number, f: number) => layout.value === 'per' ? cells.has(`${s}:${f}`) : layout.value === 'string' ? s === string : !chosen.length || chosen.some((i) => inInstance(i, s, f));
+  const focus = run.length ? Math.min(...run.map((n) => n.f)) : layout.value === 'shapes' && chosen.length ? chosen[0].min : undefined;
+  // The chord inside the scale: the one playing, or the one built on the scale's root.
+  const step1 = (...semis: number[]) => semis.find((x) => sc.intervals.includes(x));
+  const home = [0, step1(4, 3), step1(7, 6, 8), step1(11, 10, 9)].filter((x): x is number => x != null).map((x) => (rootPc + x) % 12);
+  const tones = new Set<number>(from && now ? now.chord.tones.map((t: any) => t.pc) : home);
   const mark = (pc: number) => {
     const n = map.get(pc);
     if (!n) return null;
@@ -174,7 +192,15 @@ export function Scales({ inSong }: { inSong?: boolean }) {
     return { label: pretty(labels.value === 'notes' ? n.name : n.degree), color: pc === rootPc ? 'var(--accent)' : signature ? 'var(--bad)' : 'var(--cool)' };
   };
   const pick = (k: string, v: string) => { setFollow(false); key.value = k; scale.value = v; };
-  const play = () => { const base = 48 + rootPc; [...sc.intervals, 12].forEach((i: number, k: number) => setTimeout(() => preview('piano', [base + i], 0.4), k * 230)); };
+  const play = () => {
+    const once = [...sc.intervals, 12] as number[];
+    const [voice, all] = layout.value === 'per' ? ['cleanGuitar', run.map((n) => n.midi)] as const
+      : layout.value === 'string' ? ['cleanGuitar', once.map((i) => low + i)] as const
+      : ['piano', once.map((i) => 48 + rootPc + i)] as const;
+    const notes = arp ? all.filter((m) => tones.has(m % 12)) : all;
+    timers.forEach(clearTimeout);
+    timers = notes.map((m, k) => window.setTimeout(() => preview(voice, [m], 0.4), k * 230));
+  };
   const here: ScaleRef = { root, id };
   const go = (s: ScaleRef) => pick(s.root, s.id);
   const related = relatedScales(here);
@@ -200,9 +226,13 @@ export function Scales({ inSong }: { inSong?: boolean }) {
           {fits.map((f) => <button type="button" key={f} class="btn small" onClick={() => pick(now!.chord.root, f)}>{SCALES[f].name}</button>)}
         </Field>
       )}
-      <Neck mark={(s, f, m) => { const k = mark(m % 12); return k && { ...k, faint: chosen.length > 0 && !chosen.some((i) => inInstance(i, s, f)) }; }} />
-      <Field label="Shape on the neck">
-        <Seg label="Position" value={shape} options={[['all', 'All'], ...['C', 'A', 'G', 'E', 'D'].map((x) => [x, `${shapeLabel(x, sc.family)}`] as [string, string])]} onChange={setShape} />
+      <Neck focus={focus} frets={Math.max(FRETS, ...run.map((n) => n.f))} mark={(s, f, m) => { const k = mark(m % 12); return k && { ...k, faint: !lit(s, f) || (arp && !tones.has(m % 12)) }; }} />
+      <Field label="On the neck" hint={layout.value === 'per' ? `${count === 2 ? 'Two' : 'Three'} notes on every string, starting on this step of the scale.` : undefined}>
+        <Seg label="Layout" value={layout.value} options={[['shapes', 'Shapes'], ['per', count === 2 ? 'Two per string' : 'Three per string'], ['string', 'One string']]} onChange={(v) => (layout.value = v)} />
+        {layout.value === 'per' && <Seg label="Starts on" value={String(step)} options={[...map.values()].map((n, i) => [String(i), pretty(labels.value === 'notes' ? n.name : n.degree)] as [string, string])} onChange={(v) => setStart(+v)} />}
+        {layout.value === 'string' && <Seg label="String" value={String(string)} options={['E', 'A', 'D', 'G', 'B', 'e'].map((x, i) => [String(i), x] as [string, string])} onChange={(v) => setString(+v)} />}
+        {layout.value === 'shapes' && <Seg label="Position" value={shape} options={[['all', 'All'], ...['C', 'A', 'G', 'E', 'D'].map((x) => [x, `${shapeLabel(x, sc.family)}`] as [string, string])]} onChange={setShape} />}
+        <Toggle on={arp} onChange={setArp}>Chord notes only</Toggle>
         <Seg label="Labels" value={labels.value} options={[['steps', 'Steps'], ['notes', 'Notes']]} onChange={(v) => (labels.value = v)} />
       </Field>
       <Keys from={48} to={76} mark={(m) => mark(m % 12)} onTap={(m) => preview('piano', [m], 0.6)} />

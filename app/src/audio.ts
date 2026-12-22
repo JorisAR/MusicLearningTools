@@ -1,9 +1,9 @@
 // Sound output: instruments, drums, the mix, and a timer that keeps running when the tab is hidden.
-import { getAudio } from '@engine/lib/audio.js';
+import { getAudio, setLatencyHint } from '@engine/lib/audio.js';
 import { samples, playNote, playVoice } from './sampler';
 import { makeAmp, type AmpId } from './amp';
 import { makeEffect, reverbsInto, type Unit } from './effects';
-import { familyOf, type Fx } from './fx';
+import { isGuitar, familyOf, type Fx } from './fx';
 
 /** set: folder in public/sounds. gain: brings each to the same loudness (K-weighted, about -16 LUFS at full volume on a typical part), measured 2026-12-22; measure again when you change a sound. pan: -1 left to 1 right. room: how much reverb. amp: for guitars. */
 interface Sound { label: string; set: string; gain: number; release: number; pan: number; room: number; amp?: AmpId }
@@ -23,8 +23,8 @@ const SOUNDS: Record<string, Sound> = {
   jazzGuitar: S('Jazz guitar', 'archtop', 0.88, 0.22, 0.22, 0.14, 'jazz'),
   cleanGuitar: S('Clean guitar', 'archtop', 0.8, 0.16, 0.3, 0.16, 'clean'),
   muteGuitar: S('Muted guitar', 'mutes', 1.04, 0.06, -0.3, 0.1, 'clean'),
-  crunchGuitar: S('Crunch guitar', 'solidbody', 0.54, 0.22, -0.3, 0.14, 'crunch'),
-  driveGuitar: S('Overdriven guitar', 'solidbody', 0.58, 0.22, 0.35, 0.12, 'drive'),
+  crunchGuitar: S('Crunch guitar', 'electric', 0.54, 0.09, -0.3, 0.14, 'crunch'),
+  driveGuitar: S('Overdriven guitar', 'electric', 0.58, 0.09, 0.35, 0.12, 'drive'),
   banjo: S('Banjo', 'banjo', 0.81, 0.2, 0.25, 0.14),
   bass: S('Upright bass', 'dbass', 1.57, 0.12, 0.04, 0.06),
   fingerBass: S('Electric bass', 'ebass', 1.35, 0.1, 0, 0.02),
@@ -79,6 +79,15 @@ export function fromProgram(p: number): string {
   return p < 88 ? 'synthLead' : 'pad';
 }
 
+/**
+ * A phone asked for the shortest delay gets a buffer of a few milliseconds, and crackles whenever it's late
+ * filling one. Over Bluetooth that short delay is lost anyway. So phones keep more sound ready.
+ */
+export type Buffering = 'steady' | 'quick';
+export const useBuffering = (b: Buffering) => setLatencyHint(b === 'steady' ? 0.1 : 'interactive');
+/** The soonest a sound can start and still be complete: `min` seconds, or longer when the device keeps more ready. */
+export const soon = (min: number) => audioCtx().currentTime + Math.max(min, (audioCtx().baseLatency || 0) + 0.03);
+
 let offline: BaseAudioContext | null = null;
 /** The live context, or the one a song is being rendered into (render.ts). */
 export const audioCtx = (): AudioContext => (offline ?? getAudio().ctx) as AudioContext;
@@ -100,7 +109,12 @@ export function output(): GainNode {
   comp.ratio.value = 6;
   out = ctx.createGain();
   out.gain.value = 0.8;
-  out.connect(comp).connect(ctx.destination);
+  // The compressor lets the first few milliseconds of a hit through, so peaks above 0.8 are rounded off to stay under 1.
+  const into = ctx.createGain();
+  into.gain.value = 0.5; // a shaper only takes -1 to 1
+  const round = ctx.createWaveShaper();
+  round.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i - 2048) / 1024; const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)); });
+  out.connect(comp).connect(into).connect(round).connect(ctx.destination);
   outs.set(ctx, out);
   return out;
 }
@@ -110,7 +124,7 @@ function room(): AudioNode {
   const ctx = audioCtx();
   let roomIn = rooms.get(ctx);
   if (roomIn) return roomIn;
-  const n = Math.round(ctx.sampleRate * 1.5);
+  const n = Math.round(ctx.sampleRate * 1.05); // -48 dB by then. Longer costs a phone a lot and adds nothing you can hear
   const ir = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = ir.getChannelData(ch);
@@ -132,7 +146,7 @@ function room(): AudioNode {
 reverbsInto((ctx) => inContext(ctx, output));
 
 /** Below this a part is mud under the bass, when there is one (Hz). Bass and drums keep everything. */
-const LOW_CUT: Record<string, number> = { heavy: 110, clean: 100, keys: 90, organ: 90, synth: 100, other: 100, bass: 10, drums: 10 };
+const LOW_CUT: Record<string, number> = { heavy: 85, clean: 100, keys: 90, organ: 90, synth: 100, other: 100, bass: 10, drums: 10 };
 
 /** A mixer channel: effects, an amplifier for guitars, volume, place in the stereo picture, and a send to the room. */
 export class Channel {
@@ -144,6 +158,7 @@ export class Channel {
   private amp: ReturnType<typeof makeAmp> | null = null;
   private units: Unit[] = [];
   private sends: Unit[] = []; // reverbs, fed after the fader so they follow volume and mute
+  private silent = false;
   private wired = ''; // the amp and effects that are connected now
   constructor() {
     const ctx = audioCtx();
@@ -194,6 +209,13 @@ export class Channel {
       for (const x of parts) { from.connect(x.input); from = x.output; }
       from.connect(this.low);
     }
+    // A muted track gets no input, so its amp and effects have nothing to work out. That saves a phone a lot.
+    if (this.silent !== !volume) {
+      this.silent = !volume;
+      this.input.gain.cancelScheduledValues(now);
+      this.input.gain.setTargetAtTime(volume ? 1 : 0, now, 0.01);
+      this.input.gain.setValueAtTime(volume ? 1 : 0, now + 0.12);
+    }
     chain.forEach((f, i) => this.units[i].set(f.p, bpm));
     reverbs.forEach((f, i) => this.sends[i].set(f.p, bpm));
     this.fader.gain.setTargetAtTime(isKit(instrument) ? volume * s.gain : volume, now, 0.015);
@@ -213,15 +235,20 @@ export const DRUM_ROWS = [
 ];
 
 // The special kits borrow what they don't have from the main one.
-const setsOf = (id: string) => (isKit(id) && id !== 'drums' ? [of(id).set, 'kit'] : [of(id).set]);
+const setsOf = (id: string) => (isKit(id) && id !== 'drums' ? [of(id).set, 'kit'] : familyOf(id) === 'heavy' ? [of(id).set, 'mutes'] : [of(id).set]);
 export const loadInstrument = (id: string): Promise<unknown> => Promise.all(setsOf(id).map((x) => samples(x).load()));
 export const isLoaded = (id: string) => setsOf(id).every((x) => samples(x).done);
-export function sound(instrument: string, pitch: number, time: number, dur: number, vel: number, dest: AudioNode) {
+export function sound(instrument: string, pitch: number, time: number, dur: number, vel: number, dest: AudioNode, slur = false, palm = false): ((at: number) => void) | void {
   const s = of(instrument);
   if (isKit(instrument)) {
     const v = VOICE[pitch];
     if (v) playVoice(s.set, v, time, vel, dest);
-  } else playNote(s.set, pitch, time, dur, vel, dest, s.gain, s.release);
+  } else {
+    const guitar = isGuitar(instrument);
+    const heavy = familyOf(instrument) === 'heavy';
+    // Distortion turns a chord that is a little out of tune into a growl, so its strings stay in tune with each other.
+    return playNote(heavy && palm ? 'mutes' : s.set, pitch, time, dur, vel, dest, s.gain, guitar && dur < 0.06 ? 0.045 : s.release, guitar || instrument === 'slapBass', slur, heavy ? 0.012 : 0.06, heavy && palm); // that short on a guitar is a hand on the strings
+  }
 }
 
 let trial: Channel | null = null;
@@ -229,9 +256,33 @@ let trial: Channel | null = null;
 export async function preview(instrument: string, pitches: number[], dur = 0.5, strum = 0, fx: Fx[] = [], bpm = 100) {
   audioCtx(); // wake the audio while we're still inside the tap
   if (!isLoaded(instrument)) await loadInstrument(instrument);
-  const t = audioCtx().currentTime + 0.03;
+  const t = soon(0.03);
   (trial ??= new Channel()).set(instrument, 0.8, false, fx, bpm);
   pitches.forEach((p, i) => sound(instrument, p, t + i * strum, dur, 88, trial!.input));
+}
+
+export interface LineNote { instrument: string; pitch: number; at: number; dur: number; vel?: number }
+let line = 0;
+let lineOn: Channel[] = [];
+/** Play a few notes in time, for the games. Gives the time it starts, or null if something else took over while it loaded. */
+export async function playLine(notes: LineNote[]): Promise<number | null> {
+  audioCtx();
+  hush();
+  const mine = line;
+  const ids = [...new Set(notes.map((n) => n.instrument))];
+  await Promise.all(ids.filter((x) => !isLoaded(x)).map(loadInstrument));
+  if (mine !== line) return null;
+  const t = soon(0.06);
+  const to = new Map(ids.map((x) => { const c = new Channel(); c.set(x, 0.8); return [x, c]; }));
+  lineOn = [...to.values()];
+  for (const n of notes) sound(n.instrument, n.pitch, t + n.at, n.dur, n.vel ?? 88, to.get(n.instrument)!.input);
+  return t;
+}
+/** Stop what `playLine` is playing. */
+export function hush() {
+  line++;
+  lineOn.forEach((c) => c.close());
+  lineOn = [];
 }
 
 /** A timer that browsers don't slow down when the page is hidden. */

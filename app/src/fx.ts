@@ -52,6 +52,7 @@ export function normalizeFx(raw: unknown): Fx[] {
 
 // --- ready-made chains -------------------------------------------------------------------------------
 
+export const isGuitar = (id: string) => /guitar|nylon|steel|banjo/i.test(id);
 /** What an instrument is, as far as effects are concerned. */
 export type Family = 'heavy' | 'clean' | 'keys' | 'organ' | 'synth' | 'bass' | 'drums' | 'other';
 export function familyOf(instrument: string): Family {
@@ -79,7 +80,7 @@ export const RIGS: Record<string, Rig> = {
   rock: { label: 'Classic rock', group: 'Guitar', fx: [drive('overdrive', 0.5, 0.6, 0.34), eq(-1, 2, 2), wide(0.6), verb('room', 0.2)] },
   wall: { label: 'Hard rock wall', group: 'Guitar', fx: [drive('distortion', 0.55, 0.55, 0.36), eq(0, 0, 2), wide(1), verb('plate', 0.12)] },
   punk: { label: 'Punk', group: 'Guitar', fx: [drive('distortion', 0.45, 0.7, 0.29), eq(-1, 3, 2), wide(0.8), verb('room', 0.15)] },
-  metal: { label: 'Metal', group: 'Guitar', fx: [drive('metal', 0.6, 0.55, 0.41), eq(1, -4, 3, 0.35), wide(1), verb('room', 0.08)] },
+  metal: { label: 'Metal', group: 'Guitar', fx: [drive('metal', 0.6, 0.55, 0.48), eq(1, -4, 3, 0.35), wide(1), verb('room', 0.08)] },
   fuzz: { label: 'Fuzz', group: 'Guitar', fx: [drive('fuzz', 0.55, 0.45, 0.36), verb('spring', 0.2)] },
   solo: { label: 'Soaring lead', group: 'Guitar', fx: [drive('overdrive', 0.7, 0.5, 0.33), eq(0, 4, 0), echo('1/8.', 0.4, 0.3), verb('hall', 0.25)] },
   eighties: { label: '80s clean', group: 'Guitar', fx: [comp(0.5), F('chorus', { rate: 0.4, depth: 0.5, mix: 0.6 }), echo('1/8.', 0.3, 0.25), verb('plate', 0.3)] },

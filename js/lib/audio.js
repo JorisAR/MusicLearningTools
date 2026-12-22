@@ -4,9 +4,13 @@ let ctx = null;
 let master = null;
 const cache = new Map();
 
+/** How much sound the device keeps ready: a latencyHint. Only counts before the first sound. */
+let hint = 'interactive';
+export function setLatencyHint(h) { hint = h; }
+
 function audio() {
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: hint });
     master = ctx.createGain();
     master.gain.value = 0.5;
     master.connect(ctx.destination);
